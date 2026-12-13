@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { canopy } from './daylight.js'
 import { tunnelClearance } from './tunnel.js'
 import { groundHeight, onTrail } from './library-grade.js'
 
@@ -53,28 +53,6 @@ export function drawBanks(ctx) {
   ctx.fill()
 }
 
-// Ramp colors vertically across each cluster and vary the outer silhouette.
-function crown(detail) {
-  const base = detail ? new T.SphereGeometry(1, 7, 4) : new T.IcosahedronGeometry(1)
-  base.deleteAttribute('uv')
-  base.deleteAttribute('normal')
-  const geo = mergeVertices(base)
-  const pos = geo.getAttribute('position')
-  const colors = []
-  const v = new T.Vector3()
-  for (let j = 0; j < pos.count; j++) {
-    v.fromBufferAttribute(pos, j)
-    const noise = Math.sin(54 * v.x + 91 * v.y + 13 * v.z)
-    v.multiplyScalar(1 + 0.14 * noise)
-    pos.setXYZ(j, v.x - v.y * 0.07, v.y, v.z)
-    const t = T.MathUtils.smoothstep(v.y, -0.85, 0.91)
-    const light = 0.32 + 0.81 * t + 0.08 * noise
-    colors.push(light * (0.62 + t * 0.63), light, light * (1.36 - 0.59 * t))
-  }
-  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geo.computeVertexNormals()
-  return geo
-}
 
 function contactShade() {
   const canvas = document.createElement('canvas')
@@ -151,7 +129,7 @@ function surroundings(scene) {
   instances(scene, new T.BoxGeometry(), new T.MeshLambertMaterial(), city, false)
 }
 
-export function landscape(scene, plan, isGrass) {
+export function landscape(scene, plan, isGrass, compact) {
   surroundings(scene)
   const width = plan.naturalWidth, height = plan.naturalHeight
   const canvas = document.createElement('canvas')
@@ -164,6 +142,7 @@ export function landscape(scene, plan, isGrass) {
   const trunks = [], foliage = [], far = [], shade = []
   const tones = [0x468454, 0x59964e, 0x8bb545, 0x479555, 0x619845, 0x397c50,
     0x7ea947, 0x527f38, 0x729e45, 0x2f7b51, 0x8bbd55, 0x63a756]
+  const forest = new T.Color(0x41633d)
   const green = () => tones[Math.floor(random() * tones.length)]
   function plant(x, z, r, h, tint, detail = true) {
     if (onTrail(x,z)) return
@@ -182,7 +161,7 @@ export function landscape(scene, plan, isGrass) {
     const ground = groundHeight(x,z)
     const angle = random() * pi * 2
     const leaves = detail ? foliage : far
-    leaves.push([x, ground + y, z, r, h * 0.5, r * 0.96, angle, tint])
+    leaves.push([x, ground + y, z, r * 1.3, h * (0.4 + 0.05*Math.cos(angle)), r * 1.24, angle, color.set(tint).lerp(forest, 0.52).getHex()])
     if (detail) trunks.push([x, ground + y / 2 - .15, z, r * 0.072, y+.3, r * 0.072, angle])
     if (!ground) shade.push([x, 0.24, z, r * 3.9, 1, r * 3.9, angle])
   }
@@ -287,7 +266,8 @@ export function landscape(scene, plan, isGrass) {
   }
   instances(scene, new T.CylinderGeometry(0.6, 1, 1, 5, 1, true), new T.MeshLambertMaterial({color: 0x73573f}), trunks)
   instances(scene, new T.PlaneGeometry().rotateX(-pi / 2), contactShade(), shade, false)
-  const leaf = new T.MeshLambertMaterial({vertexColors: true})
-  instances(scene, crown(true), leaf, foliage)
-  instances(scene, crown(false), leaf, far)
+  const nearTrees = canopy(compact)
+  const farTrees = compact ? nearTrees : canopy(true)
+  instances(scene, nearTrees.geometry, nearTrees.material, foliage)
+  instances(scene, farTrees.geometry, farTrees.material, far)
 }

@@ -1,3 +1,4 @@
+import { surfaces } from './daylight.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildCentral } from './central.js'
@@ -14,8 +15,8 @@ const { clamp, degToRad, radToDeg, lerp } = T.MathUtils
 
 export function viewer(canvas, plan, onRender, onStop, initialView = views.overview) {
   const scene = new T.Scene()
-  scene.background = new T.Color(0xc8e6f7)
-  scene.fog = new T.Fog(0xc8e6f7, 660, 2050)
+  scene.background = new T.Color(0xdce8ee)
+  scene.fog = new T.Fog(0xdce8ee, 660, 2050)
   const camera = new T.PerspectiveCamera(40, 1, 2, 5300)
   const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'})
   renderer.shadowMap.enabled = true
@@ -23,25 +24,31 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
 
-  const sun = new T.DirectionalLight(0xfff2d9, 2.88)
+  const sun = new T.DirectionalLight(0xfff2d9, 3.65)
   sun.target.position.set(807, 0, 1000)
-  sun.position.set(-1060, 1800, 350)
+  sun.position.set(-920, 1280, -380)
   sun.castShadow = true
-  const resolution = Math.min(renderer.capabilities.maxTextureSize, 4096)
+  const gl = renderer.getContext()
+  const debug = gl.getExtension('WEBGL_debug_renderer_info')
+  const software = debug && /swiftshader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+  const compact = software || innerWidth < 800 || matchMedia('(pointer: coarse)').matches
+  if (software) renderer.shadowMap.enabled = false
+  const resolution = Math.min(renderer.capabilities.maxTextureSize, compact ? 2048 : 4096)
   sun.shadow.mapSize.set(resolution, resolution)
   Object.assign(sun.shadow.camera, {left: -1160, right: 1160, top: 1030, bottom: -1030, near: 350, far: 3800})
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.normalBias = 0.48
   sun.shadow.bias = -0.00007
   sun.shadow.radius = 2
-  scene.add(new T.HemisphereLight(0xd9ebff, 0xdeebfc, 1.67), sun, sun.target)
+  scene.add(new T.HemisphereLight(0xd9ebff, 0xdeebfc, 1.19), sun, sun.target)
   const grass = buildGrounds(scene)
   buildCentral(scene)
   buildDistricts(scene)
   buildEastGate(scene)
   buildSkybridge(scene)
   buildMonument(scene)
-  landscape(scene, plan, grass)
+  landscape(scene, plan, grass, compact)
+  surfaces(scene)
 
   const controls = new OrbitControls(camera, canvas)
   controls.minDistance = 8
@@ -137,8 +144,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
       controls.update()
     }
     const d = controls.getDistance()
-    scene.fog.near = 0.81 * d + 70
-    scene.fog.far = d + 1190
+    scene.fog.near = 0.55 * d + 45
+    scene.fog.far = d + 1040
     renderer.render(scene, camera)
     onRender(camera, position())
   }
@@ -149,7 +156,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     camera.aspect = innerWidth / innerHeight
     camera.fov = clamp(40 / camera.aspect, 40, 61)
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.35 : 1.6, Math.sqrt((software ? 850000 : 2400000) / (innerWidth * innerHeight))))
     renderer.setSize(innerWidth, innerHeight, false)
     invalidate()
   }
@@ -177,5 +184,12 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   controls.addEventListener('start', stop)
   controls.addEventListener('change', invalidate)
   window.addEventListener('resize', resize)
-  return { fly, zoom, north, focus, tour, stop, invalidate }
+  // Offline capture sets the exact pose independently of the display clock.
+  function drawFrame(view) {
+    stop()
+    pose(view)
+    cancelAnimationFrame(frameId)
+    render(performance.now())
+  }
+  return { fly, zoom, north, focus, tour, stop, invalidate, drawFrame }
 }
