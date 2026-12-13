@@ -1,0 +1,181 @@
+import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { buildCentral } from './central.js'
+import { buildDistricts } from './districts.js'
+import { buildGrounds } from './grounds.js'
+import { landscape } from './landscape.js'
+import { views, tourStops, closeups } from './places.js'
+import { buildEastGate } from './east-gate.js'
+import { buildSkybridge } from './skybridge.js'
+import { buildMonument } from './monument.js'
+import { groundHeight } from './library-grade.js'
+
+const { clamp, degToRad, radToDeg, lerp } = T.MathUtils
+
+export function viewer(canvas, plan, onRender, onStop, initialView = views.overview) {
+  const scene = new T.Scene()
+  scene.background = new T.Color(0xc8e6f7)
+  scene.fog = new T.Fog(0xc8e6f7, 660, 2050)
+  const camera = new T.PerspectiveCamera(40, 1, 2, 5300)
+  const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'})
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.needsUpdate = true
+
+  const sun = new T.DirectionalLight(0xfff2d9, 2.88)
+  sun.target.position.set(807, 0, 1000)
+  sun.position.set(-1060, 1800, 350)
+  sun.castShadow = true
+  const resolution = Math.min(renderer.capabilities.maxTextureSize, 4096)
+  sun.shadow.mapSize.set(resolution, resolution)
+  Object.assign(sun.shadow.camera, {left: -1160, right: 1160, top: 1030, bottom: -1030, near: 350, far: 3800})
+  sun.shadow.camera.updateProjectionMatrix()
+  sun.shadow.normalBias = 0.48
+  sun.shadow.bias = -0.00007
+  sun.shadow.radius = 2
+  scene.add(new T.HemisphereLight(0xd9ebff, 0xdeebfc, 1.67), sun, sun.target)
+  const grass = buildGrounds(scene)
+  buildCentral(scene)
+  buildDistricts(scene)
+  buildEastGate(scene)
+  buildSkybridge(scene)
+  buildMonument(scene)
+  landscape(scene, plan, grass)
+
+  const controls = new OrbitControls(camera, canvas)
+  controls.minDistance = 8
+  controls.maxDistance = 2070
+  controls.minPolarAngle = degToRad(4)
+  controls.maxPolarAngle = degToRad(87)
+  controls.rotateSpeed = 0.52
+  controls.zoomSpeed = 1.16
+  controls.screenSpacePanning = false
+  const target = controls.target
+  let animation, tourIndex, frameId
+
+  function pose([x, z, distance, direction, elevation, height]) {
+    const angle = degToRad(direction)
+    const beta = degToRad(elevation)
+    const ground = distance * Math.cos(beta)
+    target.set(x, height, z)
+    camera.position.set(x + Math.sin(angle) * ground, height + distance * Math.sin(beta), z - Math.cos(angle) * ground)
+    controls.update()
+  }
+
+  function position() {
+    return [
+      target.x, target.z, controls.getDistance(),
+      radToDeg(Math.atan2(camera.position.x - target.x, target.z - camera.position.z)),
+      90 - radToDeg(controls.getPolarAngle()), target.y,
+    ]
+  }
+
+  function stop() {
+    animation = null
+    if (tourIndex != null) {
+      tourIndex = null
+      onStop()
+    }
+  }
+
+  function fit(view) {
+    const result = [...view]
+    if (camera.aspect < 0.95) {
+      if (view === views.overview) return [940, 520, 804, 0, 35, 0]
+      if (view === closeups.bridge) return [841,1140,255,35,44,4]
+      if (view === closeups.statue) return [940,499,19,-4,11,4.35]
+      if (view === closeups['east-slope'] || view === closeups['west-slope'] || view === closeups.bend) return result
+      result[2] *= clamp(0.69 / camera.aspect, 1, 1.65)
+    }
+    return result
+  }
+  function transition(view, duration = 1200) {
+    const from = position()
+    const to = [...view]
+    to[3] += Math.round((from[3] - to[3]) / 360) * 360
+    animation = { from, to, start: performance.now(), duration }
+    invalidate()
+  }
+  function fly(view, duration = 1200, fitToScreen = true) {
+    stop()
+    transition(fitToScreen ? fit(view) : view, duration)
+  }
+  function tour() {
+    if (tourIndex != null) return stop()
+    tourIndex = 0
+    transition(fit(tourStops[0]), 3400)
+  }
+
+  function render(now) {
+    frameId = null
+    if (animation) {
+      const {from, to, start, duration} = animation
+      const t = clamp((now - start) / duration, 0, 1)
+      const ease = t * t * (3 - 2 * t)
+      const next = from.map((v, i) => lerp(v, to[i], ease))
+      next[2] += Math.sin(Math.PI * ease) * Math.hypot(to[0] - from[0], to[1] - from[1]) * 0.3
+      pose(next)
+      if (t === 1) {
+        if (tourIndex != null && tourIndex + 1 < tourStops.length) transition(fit(tourStops[++tourIndex]), 5900)
+        else stop()
+      }
+      if (animation) invalidate()
+    }
+    const dx = clamp(target.x, 90, 1490) - target.x
+    const dz = clamp(target.z, 95, 1900) - target.z
+    if (dx || dz) {
+      camera.position.x += dx
+      camera.position.z += dz
+      target.x += dx
+      target.z += dz
+    }
+    // Keep low approach views above the sloping paths even when zoomed in.
+    const floor = groundHeight(camera.position.x, camera.position.z)
+    if (floor > 0 && camera.position.y < floor + 1.6) {
+      camera.position.y = floor + 1.6
+      controls.update()
+    }
+    const d = controls.getDistance()
+    scene.fog.near = 0.81 * d + 70
+    scene.fog.far = d + 1190
+    renderer.render(scene, camera)
+    onRender(camera, position())
+  }
+  function invalidate() {
+    if (frameId == null) frameId = requestAnimationFrame(render)
+  }
+  function resize() {
+    camera.aspect = innerWidth / innerHeight
+    camera.fov = clamp(40 / camera.aspect, 40, 61)
+    camera.updateProjectionMatrix()
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    renderer.setSize(innerWidth, innerHeight, false)
+    invalidate()
+  }
+  function zoom(by) {
+    const view = position()
+    view[2] = clamp((animation?.duration === 300 ? animation.to[2] : view[2]) * by, controls.minDistance, controls.maxDistance)
+    fly(view, 300, false)
+  }
+  function north() {
+    const view = position()
+    view[3] = 180
+    fly(view, 890, false)
+  }
+  function focus(x, z, distance, y = 0) {
+    fly([x, z, distance, -18, 29, y * 0.39])
+  }
+  canvas.addEventListener('dblclick', event => {
+    const ray = new T.Raycaster()
+    ray.setFromCamera({x: event.clientX / innerWidth * 2 - 1, y: 1 - event.clientY / innerHeight * 2}, camera)
+    const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), new T.Vector3())
+    if (hit) fly([hit.x, hit.z, controls.getDistance() * 0.55, ...position().slice(3)], 730, false)
+  })
+  resize()
+  pose(fit(initialView))
+  controls.addEventListener('start', stop)
+  controls.addEventListener('change', invalidate)
+  window.addEventListener('resize', resize)
+  return { fly, zoom, north, focus, tour, stop, invalidate }
+}

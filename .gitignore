@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vite/
+test-results/
+*.mp4
+*:Zone.Identifier
+
+# Only the maps used by the site belong in the public repository.
+/assets/*
+!/assets/map.jpg
+!/assets/广州校区东校园立体地图.jpeg
+!/assets/PixPin_2026-12-13_01-17-19.png
+!/assets/PixPin_2026-12-13_01-17-41.png

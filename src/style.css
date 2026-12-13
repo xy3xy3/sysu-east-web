@@ -1,0 +1,170 @@
+:root {
+  --green: #006947;
+  --ink: #203c34;
+  --edge: 25px;
+  font: 15px "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  letter-spacing: 0;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+body, h1 { margin: 0 }
+body { background: #c9e4ed; overflow: hidden }
+button, input { appearance: none; font: inherit; color: inherit; border: 0; background: none; padding: 0 }
+button { cursor: pointer; display: flex; align-items: center; justify-content: center; white-space: nowrap; user-select: none }
+button:focus-visible { outline: 3px solid #01ac84; outline-offset: 2px }
+button:hover, button[aria-pressed=true] { color: var(--green) }
+button, .panel { transition: color .2s, background-color .2s, box-shadow .2s }
+[hidden] { display: none !important }
+svg { width: 20px; height: 20px; stroke-width: 2; flex: none; display: block }
+i { display: block }
+#world, #labels, #loading { position: fixed; inset: 0; width: 100%; height: 100% }
+#world { outline: none; cursor: grab }
+#world:active { cursor: grabbing }
+#labels { pointer-events: none; overflow: hidden }
+.panel {
+  background: rgba(255, 255, 255, .96);
+  border-radius: 8px;
+  box-shadow: 0 3px 16px #132c3830, 0 1px 3px #17342e1c;
+}
+header {
+  position: absolute; inset: var(--edge) var(--edge) auto;
+  display: flex; align-items: flex-start; gap: 12px;
+  pointer-events: none; z-index: 3;
+}
+header > * { pointer-events: auto }
+.brand { display: flex; gap: 16px; height: 66px; align-items: center; padding: 10px 21px 10px 15px; margin-right: auto }
+.brand img, #loading img { width: 153px; filter: brightness(0) saturate(100%) invert(24%) sepia(56%) saturate(1314%) hue-rotate(117deg) brightness(89%) }
+.brand span, nav > span { width: 1px; height: 26px; background: #d7dedb }
+h1 { font-size: 20px; color: #07543b; line-height: 1.2; white-space: nowrap }
+.tool { position: relative; width: 46px; height: 46px; border-radius: 8px }
+.tool:hover { background: #eff8f4 }
+.tool:hover::after {
+  content: attr(aria-label); position: absolute; right: calc(100% + 10px);
+  background: #183d33ed; color: white; padding: 6px 9px; font-size: 13px;
+  pointer-events: none; border-radius: 5px;
+}
+#fullscreen::after, #close::after { top: calc(100% + 8px); right: 0 }
+.search { width: 270px; height: 46px; display: flex; align-items: center; position: relative }
+.search > button { width: 46px; height: 100%; flex: none }
+.search:not(.open) #clear-search { display: none }
+#query { width: 100%; min-width: 0; outline: none; font-size: 14px }
+#query::placeholder { color: #71807d }
+#query::-webkit-search-cancel-button { display: none }
+#matches {
+  position: absolute; top: 54px; left: 0; width: 100%; max-height: min(420px, 55vh);
+  font-size: 14px; overflow: auto; scrollbar-width: thin; text-align: center; padding: 7px;
+}
+#matches button { padding: 12px; gap: 12px; width: 100%; justify-content: start; border-radius: 4px }
+#matches button:hover, #matches button:focus { background: #e6f5ed; outline: none }
+#matches svg { width: 17px; height: 17px; color: var(--green) }
+#matches svg:last-child { margin-left: auto; opacity: .48 }
+.tools { position: absolute; right: var(--edge); bottom: var(--edge); display: grid; gap: 12px; justify-items: center }
+.group { display: grid; position: relative }
+.group::before { content: ''; position: absolute; height: 1px; top: 50%; inset-inline: 10px; background: #dfe6e3 }
+#compass { border-radius: 50%; height: 50px; width: 50px; margin-bottom: 4px }
+#compass span { position: relative; width: 36px; height: 36px; display: grid; place-items: center }
+#compass b { position: absolute; top: -4px; font: bold 10px/1 Arial }
+#compass i {
+  width: 14px; height: 24px; background: linear-gradient(#e15348 50%, #324e4c 50%);
+  clip-path: polygon(50% 0, 100% 58%, 50% 100%, 0 58%);
+}
+#closer svg, #further svg { width: 23px; height: 23px }
+#minimap {
+  position: absolute; left: var(--edge); bottom: var(--edge); padding: 4px; overflow: hidden;
+  width: 172px; aspect-ratio: 1.36;
+}
+#minimap canvas { width: 100%; height: 100%; border-radius: 5px; object-fit: cover }
+#minimap .map-title, .expand {
+  position: absolute; background: #fff; border-radius: 4px; padding: 4px 6px; box-shadow: 0 1px 4px #21372d2e;
+}
+.map-title { display: flex; left: 9px; bottom: 9px; align-items: center; gap: 5px; font-size: 12px; font-weight: bold }
+#minimap .expand { padding: 5px; right: 9px; top: 9px }
+#minimap svg { width: 14px; height: 14px }
+nav {
+  position: absolute; bottom: var(--edge); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; padding: 7px; gap: 2px;
+}
+nav button { height: 44px; border-radius: 6px; padding: 0 18px; gap: 8px; font-weight: 600; font-size: 15px }
+nav button:hover { background: #e6f1ec }
+nav button[aria-pressed=true] { background: var(--green); color: #fff }
+nav > span { margin: 0 5px }
+#tour b { font-weight: inherit }
+#tour { color: var(--green) }
+#tour svg { width: 17px; height: 17px; fill: currentColor }
+#tour[aria-pressed=true] { color: white }
+.label {
+  position: absolute; top: 0; left: 0; background: #fffffff7; color: #183b31;
+  height: 33px; padding: 4px 11px 4px 5px; gap: 6px; border-radius: 20px;
+  font-size: 14px; font-weight: 600; margin-top: -26px; pointer-events: auto;
+  box-shadow: 0 2px 7px #11291e40, 0 0 0 1px #24382d0d;
+}
+.label span { display: grid; place-items: center; height: 23px; width: 23px; background: var(--green); color: #fff; border-radius: 100% }
+.label svg { width: 15px; height: 15px }
+.label:hover, .label.selected { background: var(--green); color: #fff }
+.label:hover span, .label.selected span { background: #fff; color: var(--green) }
+.label::before, .label::after { position: absolute; content: ''; top: 100%; left: 50%; pointer-events: none }
+.label::before { width: 2px; margin-left: -1px; height: 22px; background: #fff; box-shadow: 0 2px 3px #12342559 }
+.label::after { margin: 19px 0 0 -5px; width: 6px; height: 6px; background: #008656; border: 2px solid white; box-shadow: 0 1px 5px #21413666; border-radius: 100% }
+#archive {
+  width: min(1160px, 94%); height: 90%; border: 0; padding: 0; border-radius: 8px;
+  overflow: hidden; color: var(--ink);
+}
+#archive[open] { display: flex; flex-direction: column }
+#archive::backdrop { background: #052822a3 }
+.media-head { display: flex; justify-content: space-between; padding: 6px 10px; align-items: center }
+.media-head div { display: flex; align-items: center; gap: 6px }
+.media-head div button { padding: 10px 18px; border-radius: 6px; font-weight: bold }
+.media-head div [aria-pressed=true] { color: white; background: var(--green) }
+.media { position: relative; flex: 1; min-height: 0; background: #e6edeb; overflow: hidden }
+.media img { width: 100%; height: 100%; object-fit: contain; cursor: grab; touch-action: none }
+.media .group { position: absolute; right: 15px; bottom: 15px }
+#loading { display: grid; place-content: center; justify-items: center; gap: 20px; background: #f2f7f5; color: var(--green); z-index: 5 }
+#loading img { width: 210px }
+#loading div { width: 100%; height: 2px; background: #dae6df; overflow: hidden }
+#loading div::after { content: ''; display: block; height: 100%; width: 60%; background: var(--green); animation: load 1s infinite ease-in-out alternate }
+@keyframes load { from { transform: translateX(-80%) } to { transform: translateX(140%) } }
+@media (max-width: 1050px) {
+  :root { --edge: 16px }
+  nav button { padding: 0 11px; font-size: 14px }
+  #minimap { width: 128px }
+}
+@media (max-width: 860px), (max-height: 540px) {
+  :root { --edge: 12px }
+  header { gap: 8px; align-items: center }
+  .brand { height: 46px; padding: 6px 11px 6px 8px; gap: 9px }
+  .brand img { width: 109px }
+  h1 { font-size: 16px }
+  .brand span { height: 20px }
+  nav { bottom: max(var(--edge), env(safe-area-inset-bottom)); width: min(96%, 460px); padding: 5px }
+  nav button { flex: 1; padding: 5px 0; font-size: 12px; gap: 4px; height: 51px; flex-direction: column }
+  nav > span { margin: 0 1px }
+  #minimap, .tools { bottom: calc(74px + max(var(--edge), env(safe-area-inset-bottom))) }
+  #minimap { width: 112px; padding: 3px }
+  .map-title, #minimap .expand { transform: scale(.88) }
+  #minimap .map-title { bottom: 4px; left: 1px }
+  #minimap .expand { right: 5px; top: 5px }
+  .tool, .search { width: 40px; height: 40px }
+  .search > button { width: 40px }
+  .search:not(.open) #query { display: none }
+  .search.open { width: calc(100% - 48px); position: absolute; z-index: 2; inset: 2px auto auto 0; background: #fff }
+  header:has(.open) .brand { opacity: 0 }
+  .tools { gap: 8px }
+  #compass { width: 44px; height: 44px }
+  .label { font-size: 12px; gap: 4px; height: 28px; padding: 3px 8px 3px 4px }
+  .label span { width: 20px; height: 20px }
+  .label svg { width: 13px; height: 13px }
+  .media-head { padding: 6px 4px }
+  .media-head div { gap: 1px }
+  .media-head div button { padding: 8px; font-size: 13px }
+}
+@media (max-width: 670px) {
+  .media-head div { display: grid; grid-template-columns: repeat(4, 1fr); flex: 1 }
+  .media-head div button { padding: 7px 4px }
+  #close { align-self: flex-start }
+}
+@media (max-height: 540px) {
+  .tools { bottom: var(--edge); gap: 4px }
+  #minimap { bottom: var(--edge) }
+  nav { width: min(460px, 58%) }
+}
+@media (hover: none) { .tool:hover::after { display: none } }
