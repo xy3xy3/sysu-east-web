@@ -97,7 +97,7 @@ export function terrain(scene, canvas, {paths, waterMap}) {
     trackWater(reflection, surface)
     wall(scene, edge)
   })
-  plane(scene, island, landTexture, 0)
+  plane(scene, island, landTexture, 0).name = 'Campus lake island'
   wall(scene, island.getPoints(24).slice(0, -1))
   buildTunnel(scene, land)
   const slopes = libraryTerrain(land, 1564, 1989)

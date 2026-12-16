@@ -92,8 +92,8 @@ export function createCampusWorld(scene) {
   }
   // Extract only outside edges of the rendered, triangulated water. Ray
   // parity handles curved canals and the lake island without approximations.
-  const waters = []
-  function registerWater(mesh) {
+  const waters = [], dryIslands = []
+  function registerFootprint(mesh, list) {
     const {index,attributes:{position}} = mesh.geometry
     if (!index) return
     const boundary = new Map(), length=position.count
@@ -120,18 +120,22 @@ export function createCampusWorld(scene) {
         rows.get(z).push(segment)
       }
     }
-    if (y!=null) waters.push({west,east,rows,y})
+    if (y!=null) list.push({west,east,rows,y})
+  }
+  function inside({west,east,rows},x,z) {
+    if (x<west || x>east) return false
+    let within=false
+    for (const [ax,az,bx,bz] of rows.get(cell(z)) ?? []) {
+      if ((az>z)!==(bz>z) && x<ax+(z-az)*(bx-ax)/(bz-az)) within=!within
+    }
+    return within
   }
   function waterAt(x,z) {
     let highest=null
-    for (const {west,east,rows,y} of waters) {
-      if (x<west || x>east) continue
-      let wet=false
-      for (const [ax,az,bx,bz] of rows.get(cell(z)) ?? []) {
-        if ((az>z)!==(bz>z) && x<ax+(z-az)*(bx-ax)/(bz-az)) wet=!wet
-      }
-      if (wet && (highest==null || y>highest)) highest=y
+    for (const w of waters) {
+      if (inside(w,x,z) && (highest==null || w.y>highest)) highest=w.y
     }
+    if (highest!=null && dryIslands.some(f=>f.y>highest+.04 && inside(f,x,z))) return null
     return highest
   }
   scene.updateMatrixWorld(true)
@@ -139,7 +143,7 @@ export function createCampusWorld(scene) {
     if (!mesh.isMesh) return
     if (mesh.isInstancedMesh) return blocks(mesh)
     const g = mesh.geometry
-    if (mesh.material?.userData?.campusWater) registerWater(mesh)
+    if (mesh.material?.userData?.campusWater) registerFootprint(mesh,waters)
     if (mesh.name === 'Campus grounds') {
       // The sloping library patch also cuts an opening, but is dry land.
       for (const h of g.parameters.shapes.holes) {
@@ -150,6 +154,7 @@ export function createCampusWorld(scene) {
       exclude(g.parameters.shapes.getPoints(),1)
     } else if (g.type === 'ShapeGeometry' && mesh.position.y === 0) {
       exclude(g.parameters.shapes.getPoints())
+      if (mesh.name === 'Campus lake island') registerFootprint(mesh,dryIslands)
     } else if (g.type === 'BufferGeometry' && !g.index && g.attributes.color) {
       surfaces(mesh)
     }
@@ -292,8 +297,8 @@ export function createCampusWorld(scene) {
 
   function continueClimb(state,h) {
     const c=state.shoreClimb
-    c.elapsed=Math.min(.68,c.elapsed+h)
-    const t=c.elapsed/.68, ease=t*t*(3-2*t)
+    c.elapsed=Math.min(c.duration,c.elapsed+h)
+    const t=c.elapsed/c.duration, ease=t*t*(3-2*t)
     state.y=c.startY+(c.y-c.startY)*ease
     state.swimming=false
     state.speed=state.vx=state.vz=state.vy=0
@@ -376,7 +381,7 @@ export function createCampusWorld(scene) {
         const currentWater=state.swimming ? state.waterY : null
         const y = riding ? rideFloorAt(px,pz,floor)
           : currentWater!=null ? nearestFloor(px,pz,currentWater+((state.climbIntent>0&&wet==null)?bankClimb:shoreReach),
-            currentWater+.075)
+            currentWater+(wet==null ? -.43 : .075))
           : floorAt(px,pz,state.waterY!=null ? state.y : floor)
         if (y!=null && (wet==null || y>wet+.075)) {
           if (blocked(px,pz,y+stepUp,Math.max(y,state.y)+height,radius,riding) &&
@@ -386,7 +391,7 @@ export function createCampusWorld(scene) {
             // chooses a different shore. Raise along the water side first.
             if (blocked(x,z,state.y+.16,y+height,.23,true) ||
                 blocked(px,pz,y+.035,y+height,.29,true)) return false
-            state.shoreClimb={x:px,z:pz,y,startY:state.y,elapsed:0}
+            state.shoreClimb={x:px,z:pz,y,startY:state.y,elapsed:0,duration:.68}
             return true
           }
           state.x=px
@@ -412,7 +417,31 @@ export function createCampusWorld(scene) {
         state.grounded=false
         return true
       }
-      if (!move(x+dx,z+dz)) {
+      function catchShore() {
+        // A floating body hits the edge of a shallow step a little before its
+        // centre is over the top. Reach only across that same contact radius.
+        if (!state.swimming || state.waterY==null) return false
+        const dist=Math.hypot(dx,dz)
+        if (dist<1e-5) return false
+        for (const reach of [.16,.25,.34,.43]) {
+          const px=x+dx*reach/dist,pz=z+dz*reach/dist
+          const wet=waterAt(px,pz)
+          const y=nearestFloor(px,pz,state.waterY+shoreReach,state.waterY+(wet==null ? -.43 : .075))
+          if (y==null || (wet!=null && y<=wet+.075)) continue
+          let safe=true
+          for (let t=0;t<=1;t+=.25) {
+            if (blocked(x+(px-x)*t,z+(pz-z)*t,y+.30,y+height,.28,true)) {
+              safe=false
+              break
+            }
+          }
+          if (!safe) continue
+          state.shoreClimb={x:px,z:pz,y,startY:state.y,elapsed:0,duration:.34}
+          return true
+        }
+        return false
+      }
+      if (!move(x+dx,z+dz) && !catchShore()) {
         if (riding) {
           for (const [ax,az] of slideBike(x,z,dx,dz,floor,height,state.y)) {
             if (move(x+ax,z+az)) break

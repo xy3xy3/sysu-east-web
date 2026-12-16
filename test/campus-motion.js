@@ -196,7 +196,7 @@ test('the real west canal bridge shoulder clears toward the roadway and keeps th
   assert.ok(bike.speed<.02,'a glancing contact may creep along the rail, but not through it')
 })
 
-function waterFixture({height=-2.8,island=false,bank=false,pier=false}={}) {
+function waterFixture({height=-2.8,island=false,islandCap=false,bank=false,pier=false,landing=false,rail=false}={}) {
   const scene=new Scene()
   const outline=[[925,240],[955,240],[955,249],[955,260],[925,260],[925,251]]
   const ring=(pts)=>pts.map(([x,z])=>new Vector2(x,-z))
@@ -216,6 +216,17 @@ function waterFixture({height=-2.8,island=false,bank=false,pier=false}={}) {
     const mesh=new InstancedMesh(new BoxGeometry(),undefined,1)
     if(bank)mesh.setMatrixAt(0,new Matrix4().makeScale(10,1,.25).setPosition(939,.5,240.1))
     else mesh.setMatrixAt(0,new Matrix4().makeScale(3,3,.5).setPosition(939,height-.05,250))
+    scene.add(mesh)
+  }
+  if (islandCap) {
+    const cap=new Mesh(new ShapeGeometry(new Shape(ring([[935,250],[941,250],[941,254],[935,254]]))).rotateX(-Math.PI/2))
+    cap.name='Campus lake island'
+    scene.add(cap)
+  }
+  if (landing) {
+    const mesh=new InstancedMesh(new BoxGeometry(),undefined,rail?2:1)
+    mesh.setMatrixAt(0,new Matrix4().makeScale(4,1.62,2.5).setPosition(939,-2.89,251.25))
+    if (rail) mesh.setMatrixAt(1,new Matrix4().makeScale(4.4,.91,.04).setPosition(939,-1.625,249.96))
     scene.add(mesh)
   }
   return createCampusWorld(scene)
@@ -269,4 +280,32 @@ test('a swim exits an open high bank with explicit climb but never through a rai
     if (bank) assert.ok(s.swimming && s.z>=240)
     else assert.ok(s.grounded && !s.swimming && s.waterY==null && s.z<239.9)
   }
+})
+
+test('only the explicitly rendered lake island masks otherwise overlapping water', () => {
+  const world=waterFixture({islandCap:true})
+  assert.equal(world.waterAt(937,252),null)
+  assert.equal(world.canSwimAt(937,252),false)
+  assert.equal(world.waterAt(943,252),-2.8)
+})
+
+test('a shallow floating-to-deck step cannot cross a thin railing', () => {
+  for(const rail of [false,true]){
+    const world=waterFixture({landing:true,rail})
+    const s=world.spawn(939,236,0)
+    Object.assign(s,{x:939,y:-3.56,z:248.7,waterY:-2.8,ground:null,grounded:false,swimming:true})
+    run(world,s,1.7,{forward:1})
+    if(rail){
+      assert.ok(s.swimming && s.z<250)
+      assert.ok(Math.abs(s.y+3.56)<1e-8)
+    }else assert.ok(s.grounded && s.z>250 && Math.abs(s.y+2.08)<1e-5)
+  }
+})
+
+test('Pearl River surface is above the flat shore, but a swimmer can wade out', () => {
+  const world=waterFixture({height:.25})
+  const s=world.spawn(939,237,0)
+  Object.assign(s,{x:939,y:-.51,z:240.55,waterY:.25,ground:null,grounded:false,swimming:true})
+  run(world,s,2,{forward:1,yaw:Math.PI})
+  assert.ok(s.grounded && !s.swimming && s.z<239 && s.y===0)
 })
