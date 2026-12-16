@@ -50,9 +50,11 @@ async function check(width, height) {
   await page.screenshot({path: 'test-results/library-' + width + '.png'})
   await page.click('#minimap')
   const tabs = page.locator('.media-head div button')
-  assert.equal(await tabs.count(), 4)
+  assert.equal(await tabs.count(), 5)
+  assert.equal(await page.locator('.map-sheet canvas').isVisible(), true)
+  assert.equal(await page.locator('.map-sheet img').isVisible(), false)
   assert.equal(await page.locator('video').count(), 0)
-  for (let i = 0; i < 4; i++) {
+  for (let i = 1; i < 5; i++) {
     await tabs.nth(i).click()
     await page.locator('.media img').evaluate(img => img.decode())
   }

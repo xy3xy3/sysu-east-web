@@ -8,9 +8,10 @@
     "test": "node test/browser.js",
     "build": "vite build",
     "preview": "vite preview",
+    "test:map": "node test/map.js",
     "test:motion": "node --test test/campus-motion.js",
     "test:roam": "pnpm build --base ./ && node test/roam.js",
-    "test:unit": "node --test test/campus-motion.js test/frog-model.js test/vegetation.js test/water-reflection.js test/roam-actions.js"
+    "test:unit": "node --test test/campus-motion.js test/frog-model.js test/vegetation.js test/water-reflection.js test/roam-actions.js test/understory.js"
   },
   "dependencies": {
     "lucide": "^1.90.0",

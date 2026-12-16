@@ -176,6 +176,7 @@ function bindControls(plan) {
     onClose: () => campus.setRoamMap(false),
     canTeleport: campus.isRoaming,
     onTeleport: campus.teleportRoam,
+    campusMap: map,
     planWidth: plan.naturalWidth,
     planHeight: plan.naturalHeight,
   })

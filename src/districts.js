@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildPool } from './pool.js'
+import { facadeFinish } from './facade-finish.js'
 import { createRoofFinishes, roofFittings } from './roof-details.js'
 
 const brick = 0xc67555, rust = 0xb66247
@@ -17,8 +18,8 @@ const pi = Math.PI
 // Coordinates in each local plan follow the map: +x east, +z south.
 export function buildDistricts(scene) {
   const cubes = new THREE.BoxGeometry()
-  const surface = new THREE.MeshLambertMaterial()
-  const walls = new THREE.MeshLambertMaterial({vertexColors: true})
+  const surface = facadeFinish({trim:true})
+  const walls = facadeFinish({vertexColors:true})
   const frame = new THREE.Matrix4()
   const boxes = [], shells = []
   const finishes = createRoofFinishes(scene)

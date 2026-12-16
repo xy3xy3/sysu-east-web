@@ -13,12 +13,21 @@ const profile = [
   [.425,.001,-.025,-.023], [.444,.139,-.142,.10], [.484,.242,-.226,.186],
   [.545,.306,-.281,.25], [.62,.349,-.312,.306], [.703,.366,-.324,.337],
   [.785,.367,-.325,.351], [.866,.354,-.311,.344], [.947,.331,-.289,.318],
-  [1.027,.302,-.263,.274], [1.105,.266,-.235,.222], [1.175,.235,-.207,.182],
-  [1.238,.209,-.180,.162], [1.297,.188,-.157,.156], [1.35,.173,-.133,.160],
-  [1.395,.163,-.108,.164], [1.435,.151,-.089,.157], [1.472,.139,-.066,.144],
-  [1.507,.119,-.045,.126], [1.535,.087,-.022,.099], [1.554,.047,.007,.071],
-  [1.562,.001,.039,.041],
+  [1.027,.302,-.263,.274], [1.105,.267,-.235,.221], [1.175,.239,-.215,.173],
+  [1.217,.215,-.202,.143], [1.257,.193,-.186,.132], [1.294,.181,-.170,.136],
+  [1.323,.177,-.158,.152], [1.350,.178,-.150,.174], [1.377,.179,-.145,.195],
+  [1.395,.177,-.139,.203], [1.419,.173,-.131,.195], [1.448,.165,-.119,.179],
+  [1.472,.153,-.105,.163], [1.498,.136,-.085,.144], [1.522,.112,-.060,.122],
+  [1.542,.086,-.035,.100], [1.555,.052,-.012,.077], [1.562,.001,.027,.029],
 ]
+
+// Concentrate the lip projection near the front instead of pushing the
+// entire cheek out. The deeper throat and rounder crown read at profile
+// without adding a separate muzzle shell or breaking the head/body surface.
+function shellDepth(back,front,cos,y) {
+  const muzzle=.050*smoothstep(y,1.325,1.395)*(1-smoothstep(y,1.409,1.476))
+  return lerp(back,front-muzzle,(1+cos)*.5)+muzzle*Math.max(0,cos)**3.4
+}
 
 // Body and head share a continuous surface. Splitting it at the lip row
 // lets the upper and lower cheeks meet a recessed cavity at the same edge.
@@ -67,11 +76,11 @@ function frogBody(sharedSkin) {
     const u=edgeOf(i)
     if (Math.abs(u)>=1) return lip
     const arc=Math.sqrt(1-u*u), middle=arc*(.64+.36*arc)
-    return lip + (side ? -.007-.15*open : -.003+.018*open)*middle
+    return lip + (side ? -.015-.144*open : -.010+.025*open)*middle
   }
   function pointAt(i,y, pitch, out=surface) {
     sampleProfile(sample,y,profileAt)
-    out.set(profileAt.x*sin[i],y,lerp(profileAt.y,profileAt.z,(1+cos[i])*.5))
+    out.set(profileAt.x*sin[i],y,shellDepth(profileAt.y,profileAt.z,cos[i],y))
     if (pitch) bendHead(out,pitch)
     return out
   }
@@ -220,13 +229,42 @@ function oval(x,y,z,rx,ry,rz,color,angle=0) {
 
 function faceDepth(x,y) {
   const {x:r,y:back,z:front}=sampleProfile(profile,y,new T.Vector3())
-  return lerp(back,front,(1+Math.sqrt(Math.max(0,1-(x/r)**2)))*.5)
+  return shellDepth(back,front,Math.sqrt(Math.max(0,1-(x/r)**2)),y)
+}
+
+const eyeX=.089, eyeY=1.458
+function eyeLens(s) {
+  const cx=s*eyeX, z0=faceDepth(cx,eyeY)
+  const sections=24, rows=[.001,.36,.55,.59,.68,.81,.94,1]
+  const palette=[0x08130c,0x08130c,0x0d2718,0x315235,0x77a459,0x8fbc68,0x78914b,0x737c40]
+  const g=new T.PlaneGeometry(1,1,sections,rows.length-1)
+  const p=g.attributes.position
+  const colors=new Float32Array(p.count*3)
+  const tint=new T.Color()
+  for(let row=0;row<rows.length;row++) {
+    const r=rows[rows.length-1-row]
+    for(let i=0;i<=sections;i++) {
+      // Inward winding for the outside-to-inside rows of PlaneGeometry.
+      const phase=-2*Math.PI*i/sections
+      const x=cx+Math.cos(phase)*r*.035, y=eyeY+Math.sin(phase)*r*.042
+      const z=faceDepth(x,y)+.0017+.010*(1-r*r)
+      const k=row*(sections+1)+i
+      p.setXYZ(k,x-cx,y-eyeY,z-z0)
+      tint.setHex(palette[rows.length-1-row])
+      tint.multiplyScalar(1+.055*r*Math.sin(phase)).toArray(colors,3*k)
+    }
+  }
+  g.deleteAttribute('uv')
+  g.setAttribute('color',new T.BufferAttribute(colors,3))
+  g.computeVertexNormals()
+  const dx=-.007, dy=.011
+  return [g, oval(dx,dy,faceDepth(cx+dx,eyeY+dy)-z0+.0115,.0044,.0042,.002,0xf8fff3)]
 }
 
 function eyelid(s) {
   const points=[]
   for (let i=-4;i<=4;i++) {
-    const x=.091*s+.01*i, y=1.45-.001*i*i
+    const x=eyeX*s+.0085*i, y=eyeY+.006-.001*i*i
     points.push(new T.Vector3(x,y,faceDepth(x,y)+.003))
   }
   return solid(new T.TubeGeometry(new T.CatmullRomCurve3(points),12,.006,6),0x382313)
@@ -437,14 +475,8 @@ export function createFrog() {
   const wrist=new T.Quaternion(), rotation=new T.Euler()
   let lastOpen=0, lastHead=0
   const limbs = [-1,1].map(s => {
-    const eye = parts(face,[
-      oval(0,0,0,.040,.035,.023,0x677b36),
-      oval(0,0,.010,.036,.031,.020,0x92c16c),
-      oval(-s*.001,.001,.026,.023,.023,.012,0x0d1912),
-      oval(-.007,.009,.037,.0042,.0040,.002,0xf1f6dc),
-    ])
-    eye.position.set(.088*s,1.455,faceDepth(.088*s,1.455)-.007)
-    eye.rotation.y = s*.41
+    const eye=parts(face,eyeLens(s))
+    eye.position.set(eyeX*s,eyeY,faceDepth(eyeX*s,eyeY))
     const lid = new T.Mesh(eyelid(s),skin)
     face.add(lid)
     const open = palm(s,false), grip=palm(s,true), cup=palm(s,false,true)
@@ -571,7 +603,9 @@ export function createFrog() {
       face.rotation.x=head
       face.position.copy(facePivot).sub(target.copy(facePivot).applyQuaternion(face.quaternion))
       teeth.visible=opening>.14
-      teeth.position.y=.005+.014*opening
+      // Tuck the rounded enamel under the moving lip throughout the opening.
+      teeth.position.y=-.007+.012*opening
+      teeth.position.z=-.007
     }
     // Pitch about the hips, not about the ground or the axle.
     body.rotation.set(bikePose ? .145 : .09*sprint+bend*(firstPerson ? .22 : 1), 0,

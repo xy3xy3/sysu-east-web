@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { canopy, waterSurface } from './daylight.js'
 import { groupVegetation } from './vegetation.js'
+import { installGroundcover } from './understory.js'
 import { createLeafCanopies } from './tree-leaf-geometry.js'
 import { tunnelClearance } from './tunnel.js'
 import { groundHeight, onTrail } from './library-grade.js'
@@ -151,10 +152,10 @@ export function landscape(scene, plan, isGrass, compact) {
     0x7ea947, 0x527f38, 0x729e45, 0x2f7b51, 0x8bbd55, 0x63a756]
   const forest = new T.Color(0x41633d)
   const green = () => tones[Math.floor(random() * tones.length)]
-  function plant(x, z, r, h, tint, detail = true) {
-    if (onTrail(x,z)) return
-    if (z > 700 && z < 870 && Math.abs(Math.abs(x-940)-62) < 8) return
-    if (x >= 873 && x <= 934 && z >= 1505 && z <= 1577) return
+  function plantingBed(x,z) {
+    if (onTrail(x,z)) return false
+    if (z > 700 && z < 870 && Math.abs(Math.abs(x-940)-62) < 8) return false
+    if (x >= 873 && x <= 934 && z >= 1505 && z <= 1577) return false
     const u = (x - 822) * .918 - (z - 1143) * .397
     const v = (x - 822) * .397 + (z - 1143) * .918
     if (Math.abs(u) < 8 && Math.abs(v) < 47 ||
@@ -162,8 +163,12 @@ export function landscape(scene, plan, isGrass, compact) {
         Math.abs(u + 52) < 12 && v > 17 && v < 53 ||
         u > 29 && u < 113 && v < -15 && v > -48 ||
         x > 877 && x < 914 && z > 1050 && z < 1112 ||
-        x > 785 && x < 800 && z > 1197 && z < 1255) return
-    if (tunnelClearance(x, z) || (x > 788 && x < 850 && z > 490 && z < 588)) return
+        x > 785 && x < 800 && z > 1197 && z < 1255) return false
+    if (tunnelClearance(x, z) || (x > 788 && x < 850 && z > 490 && z < 588)) return false
+    return true
+  }
+  function plant(x, z, r, h, tint, detail = true) {
+    if (!plantingBed(x,z)) return
     const y = h * (detail ? 0.6 : 0.37)
     const ground = groundHeight(x,z)
     const angle = random() * pi * 2
@@ -301,7 +306,15 @@ export function landscape(scene, plan, isGrass, compact) {
     backdrop.userData.skipCampusReflection=true
   }
 
+  const undergrowth = new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+  const grow = installGroundcover(scene,trunks,groundHeight,(x,z)=>{
+    if(x<1 || x>=width || z<1 || z>=height || !plantingBed(x,z) || !isGrass(x,z)) return false
+    const offset=(Math.floor(z)*width+Math.floor(x))*4
+    return pixels[offset+1]-pixels[offset]>16 && pixels[offset+1]-pixels[offset+2]>13
+  },undergrowth,instances,compact)
+
   return function detailAt(camera, roaming, lowQuality) {
+    grow(camera,roaming,lowQuality)
     for (const tile of detailTiles) {
       const distance = Math.hypot(
         Math.max(0,Math.abs(camera.position.x-tile.x)-80),

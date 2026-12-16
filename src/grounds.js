@@ -174,7 +174,8 @@ function academicRoads({ fill, rect, tile, line, road, zebra, disc }) {
     'M856 478 H1021 M856 541 H1045 M865 564 H1020 M860 641 H1034', 4.8, limestone)
   rect(918, 462, 43, 217, '#8cc454')
   for (let z = 462; z < 675; z += 19) {
-    rect(918, z, 43, 9.5, '#83bc4b')
+    // A very soft mowing variation, not the high-contrast stripes of a pitch.
+    rect(918, z, 43, 9.5, '#89c252')
   }
   tile(855, 681, 161, 42, 7)
   rect(882, 723, 116, 12, '#948f86')
@@ -574,8 +575,8 @@ function grassMask(canvas, outside) {
     : outside(x, z)
 }
 
-// Bake tonal variation into the existing ground map, not a second mesh or
-// texture lookup during every frame. The pre-paint grass mask stays exact.
+// Bake low-frequency fading into the existing map. This pass comes after
+// grassMask: changing paint must not change where vegetation is placed.
 function weatherGround(ctx) {
   const size=160
   const tile=document.createElement('canvas')
@@ -595,23 +596,90 @@ function weatherGround(ctx) {
       THREE.MathUtils.lerp(hash(ix,iy+1),hash(ix+1,iy+1),u),v)
   }
   for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
-    const n=.46*noise(x,y,5,21)+.30*noise(x,y,13,41)+.16*noise(x,y,37,57)+.08*noise(x,y,77,79)
+    const n=.31*noise(x,y,4,21)+.25*noise(x,y,12,41)+.28*noise(x,y,28,57)+.16*noise(x,y,64,79)
     const k=(y*size+x)*4
-    const tone=Math.round(150+91*n)
-    pixels.data.set([tone+5,tone+3,tone,255],k)
+    const tone=Math.max(72,Math.min(247,Math.round(192+174*(n-.5))))
+    pixels.data[k]=tone+5
+    pixels.data[k+1]=tone+4
+    pixels.data[k+2]=tone
+    pixels.data[k+3]=255
   }
   ink.putImageData(pixels,0,0)
   ctx.save()
   // A small saturation correction leaves court and path markings legible.
   ctx.globalCompositeOperation='saturation'
   ctx.globalAlpha=.22
-  ctx.fillStyle='hsl(58,24%,50%)'
+  ctx.fillStyle='hsl(58,21%,50%)'
   ctx.fillRect(0,0,width,height)
   ctx.globalCompositeOperation='multiply'
-  ctx.globalAlpha=.31
+  ctx.globalAlpha=.42
   ctx.fillStyle=ctx.createPattern(tile,'repeat')
   ctx.fillRect(0,0,width,height)
   ctx.restore()
+}
+
+// The whole campus albedo has a fixed pixel budget. Use the same Lambert
+// draw and texture, but fill in material detail from world-locked coordinates
+// at walking distance. Derivative fade keeps the repeating joints and
+// aggregate from crawling across the pavement at a grazing angle.
+function groundDetail(mesh) {
+  if (!mesh) return
+  const material = mesh.material
+  material.customProgramCacheKey = () => 'campus-ground-detail-v1'
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec2 vGroundXZ;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vGroundXZ = (modelMatrix * vec4(transformed, 1.)).xz;
+      `)
+    shader.fragmentShader = `
+      varying vec2 vGroundXZ;
+      float stoneHash(vec2 p) {
+        vec3 v = fract(vec3(p.xyx) * vec3(.1031,.1099,.11117));
+        v += dot(v,v.yzx + 33.33);
+        return fract((v.x + v.y) * v.z);
+      }
+    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 ink = diffuseColor.rgb;
+      vec2 derivative = fwidth(vGroundXZ);
+      float footprint = max(derivative.x, derivative.y);
+      // Respect the baked field markings and shadows; the existing colour
+      // separates sandstone, bitumen and the low-saturation green areas.
+      float warm = (ink.r - ink.g) / max(ink.g,.12);
+      float stone = smoothstep(.072,.135,warm) * (1.-smoothstep(.34,.58,warm));
+      stone *= smoothstep(.20,.36,ink.g) * smoothstep(.024,.072,ink.g-ink.b);
+      float turf = smoothstep(.06,.19,(ink.g-ink.r)/max(.12,ink.g))
+        * smoothstep(.08,.25,(ink.g-ink.b)/max(.12,ink.g));
+      float darkPave = (1.-smoothstep(.07,.28,abs(warm))) *
+        smoothstep(.085,.15,ink.g) * (1.-smoothstep(.29,.46,ink.g));
+      float lum = dot(outgoingLight,vec3(.2126,.7152,.0722));
+      vec3 mottled = mix(outgoingLight,vec3(1.04,1.015,.89)*lum, .23*turf);
+      mottled = mix(mottled,vec3(1.045,1.0,.973)*lum,darkPave*.56);
+      mottled *= 1. - .09*darkPave - .075*turf;
+
+      vec2 slab = vGroundXZ / vec2(.84,.54);
+      vec2 aa = min(vec2(.24),derivative / vec2(.84,.54));
+      if (footprint < .18) {
+        slab.x += .5 * mod(floor(slab.y),2.);
+        vec2 uv = fract(slab);
+        vec2 edge = min(uv,1.-uv);
+        float grit = stoneHash(floor(vGroundXZ * 31.)) - .5;
+        float washed = stoneHash(floor(slab)) - .5;
+        float across = 1. - smoothstep(.013,max(.021,aa.x),edge.x);
+        float down = 1. - smoothstep(.019,max(.027,aa.y),edge.y);
+        float joints = max(across, down);
+        float steps = 1.-smoothstep(.038,.18,footprint);
+        float coarse = 1.-smoothstep(.020,.080,footprint);
+        float fine = 1.-smoothstep(.006,.031,footprint);
+        float small = stoneHash(floor(vGroundXZ * 7.)) - .5;
+        mottled *= 1. + turf * (.083 * small * coarse + .10 * grit * fine);
+        mottled *= 1. + darkPave * (.058 * small * coarse + .17 * grit * fine);
+        mottled *= 1. + stone * (steps * (.088 * washed - .135 * joints) + .12 * grit * fine);
+      }
+      outgoingLight = mottled;
+      #include <opaque_fragment>
+    `)
+  }
 }
 
 export function buildGrounds(scene) {
@@ -631,5 +699,6 @@ export function buildGrounds(scene) {
   const isGrass = grassMask(p.canvas, outside)
   weatherGround(p.ctx)
   terrain(scene, p.canvas, canals)
+  groundDetail(scene.getObjectByName('Campus grounds'))
   return isGrass
 }

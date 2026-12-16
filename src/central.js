@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { forecourtHeight } from './library-grade.js'
+import { facadeFinish } from './facade-finish.js'
 
 // Coordinates are in the reduced (1564 px wide) plan. Positive angles follow
 // the clockwise rotation on the map, and y is the elevation of the base.
@@ -14,6 +15,7 @@ function construction(scene) {
   const column = new THREE.CylinderGeometry(.5, .5, 1, 16)
   const shrub = new THREE.IcosahedronGeometry(.5, 1)
   const material = new THREE.MeshLambertMaterial()
+  const facade = facadeFinish({trim:true})
   const group = new THREE.Group()
   scene.add(group)
   const batches = new Map()
@@ -35,7 +37,7 @@ function construction(scene) {
   function finish(name) {
     const transform = new THREE.Object3D(), tint = new THREE.Color()
     for (const [geometry, list] of batches) {
-      const mesh = new THREE.InstancedMesh(geometry, material, list.length)
+      const mesh = new THREE.InstancedMesh(geometry, geometry === cube || geometry.userData.facadeFinish ? facade : material, list.length)
       mesh.name = name
       list.forEach(([x, y, z, w, h, d, color, angle], i) => {
         transform.position.set(x, y, z)
@@ -261,21 +263,37 @@ function library({ at, finish, lettering }) {
       b(0, 22*side, 49, 2, y + 5, 1, pale)
     }
     for (let i = -5; i <= 5; i++) b(side*52, i*5.6, .9, .85, 6, 30, brick)
-    // Slatted sunshades and photovoltaic panels on the roof.
-    for (let i = -6; i <= 6; i++) {
-      const width = Math.abs(i) > 3 ? 36.4 : 21.6
-      b(side*(49 - width/2), i*6.86, width, 5.74, 41.4, .35, 0x536375)
-      b(side*(49 - width/2), i*6.86 - 2.9, width, .27, 41.75, .25, pale)
-    }
-    for (const x of [-11, 11]) b(x, side*32, .68, 27, 41.82, .6, pale)
-    for (const z of [24, 27.2, 30.4]) b(0, side*z, 22, .48, 41.82, .52, pale)
-    b(0, side*38.3, 21.6, 13.8, 41.4, .48, 0x72929b)
     // Rear reading rooms.
     b(side*29, 40, 34, 12, 1, 38, red)
     b(side*25, 46, 24, 1.3, 7, 26, white)
     for (let i = 0; i < 6; i++) b(side*25, 46.7, 23, .5, 8 + 4.2*i, 2.5, glass)
     for (let i = 0; i < 5; i++) b(side*(13 + 6*i), 47, .5, .7, 7, 26, white)
   }
+  // The close overhead reference shows one tiled deck with a circular
+  // glazed opening and a separate slim rectilinear skylight. Preserve the
+  // original slab widths/elevation; this is a render skin over the central
+  // shaft, not a new walkable surface.
+  const tiledDeck = new THREE.Shape([
+    new THREE.Vector2(-27.001,-20.501),new THREE.Vector2(27.001,-20.501),
+    new THREE.Vector2(27.001,20.501),new THREE.Vector2(-27.001,20.501),
+  ])
+  const openingRadius=8.3, openingZ=1
+  tiledDeck.holes.push(new THREE.Path(Array.from({length:16},(_,i)=>{
+    const a=i*Math.PI/8
+    return new THREE.Vector2(openingRadius*Math.cos(a),-openingZ-openingRadius*Math.sin(a))
+  })))
+  const skin=new THREE.ShapeGeometry(tiledDeck).rotateX(-halfPi)
+  skin.userData.facadeFinish=true
+  b(0,0,1,1,40.902,1,roof,0,skin)
+  b.round(0,openingZ,openingRadius*2+.012,41.397,.064,0x36515e)
+  for (let i=0;i<8;i++) {
+    const a=i*Math.PI/8
+    b(0,openingZ,16.51,.041,41.461,.055,0x8b9ca0,a)
+  }
+  b(0,28,19.3,11.6,41.4,.24,0x4b504d)
+  b(0,28,18.94,11.24,41.64,.13,0x415e6b)
+  for(let i=-5;i<=5;i++) b(i*1.72,28,.045,11.25,41.77,.025,0x93a4a6)
+  for(let i=-5;i<=5;i++) b(0,28+i*1.04,18.95,.048,41.77,.025,0x93a4a6)
   b(0, 42, 24, 8, 1, 38, glass)
   b(0, -37, 93, 6, 12, 26, dark)
   b(0, -40, 24, 4, 12, 26, 0x3a6876)

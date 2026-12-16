@@ -54,7 +54,8 @@
       <dialog id="archive">
         <div class="media-head">
           <div>
-            <button aria-pressed="true">平面图</button>
+            <button aria-pressed="true">校园地图</button>
+            <button>原版平面图</button>
             <button>立体图</button>
             <button>高德地图</button>
             <button>卫星图</button>
@@ -62,7 +63,10 @@
           <button class="tool" id="close" aria-label="关闭" data-icon="X"></button>
         </div>
         <div class="media">
-          <img alt="东校园地图" draggable="false">
+          <div class="map-sheet">
+            <canvas role="img" aria-label="东校园地图"></canvas>
+            <img alt="东校园参考地图" draggable="false" hidden>
+          </div>
           <div class="panel group">
             <button class="tool" aria-label="放大地图" data-icon="Plus"></button>
             <button class="tool" aria-label="缩小地图" data-icon="Minus"></button>
