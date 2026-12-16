@@ -301,7 +301,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   }
   function toggleRide() {
     if (!orbitPose) return
-    roaming.mount()
+    const notice=roaming.mount()
+    if(notice) roamUI.announce(notice)
     roamUI.setState(roaming.status())
   }
   function zoom(by) {

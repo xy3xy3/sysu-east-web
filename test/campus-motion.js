@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Scene, InstancedMesh, BoxGeometry, Matrix4 } from 'three'
+import { Scene, InstancedMesh, BoxGeometry, CylinderGeometry, Matrix4, Shape, ShapeGeometry, Mesh, Vector2 } from 'three'
 import { createCampusWorld } from '../src/campus-motion.js'
 import { groundHeight } from '../src/library-grade.js'
 
@@ -20,7 +20,7 @@ test('walk in camera space, jump once, settle on the library grade, then coast t
   assert.ok(s.grounded && s.speed===0 && s.y===groundHeight(s.x,s.z))
 })
 
-test('bike accelerates, coasts, steers to screen-right and brakes without reversing', () => {
+test('bike accelerates, coasts, steers to screen-right and dedicated brake never reverses', () => {
   const world = createCampusWorld(new Scene())
   for (const hz of [20,30,60,90]) {
     const s = world.spawn()
@@ -32,7 +32,7 @@ test('bike accelerates, coasts, steers to screen-right and brakes without revers
     assert.ok(Math.abs(s.speed-7)<1e-5)
     run(world,s,.5,{riding:true,right:1},hz)
     assert.ok(s.x<938.7 && s.speed>6 && s.speed<7 && s.yaw<0)
-    run(world,s,2,{riding:true,forward:-1},hz)
+    run(world,s,2,{riding:true,forward:-1,brake:true},hz)
     assert.equal(s.speed,0)
   }
 })
@@ -55,6 +55,99 @@ test('gate risers do not block the bicycle; a wall blocks movement and camera bu
   run(w,s,2,{riding:true,forward:1,right:1})
   assert.ok(s.z<277.4 && s.x<937 && s.speed>1)
   assert.equal(w.isClear(939,279,0),false)
+})
+
+function libraryTreeWorld() {
+  const scene=new Scene()
+  const mesh=new InstancedMesh(new CylinderGeometry(.6,1,1,5,1,true),undefined,1)
+  const x=1002, z=750, y=groundHeight(x,z)
+  mesh.setMatrixAt(0,new Matrix4().makeScale(.32,6,.32).setPosition(x,y+3,z))
+  scene.add(mesh)
+  return {world:createCampusWorld(scene),x,z}
+}
+
+test('holding back after hitting a library tree rolls the bike out at a walking pace', () => {
+  const {world,x,z}=libraryTreeWorld()
+  for (const hz of [20,60,90]) {
+    const bike=world.spawn(x,z-6,0)
+    run(world,bike,4,{riding:true,forward:1},hz)
+    const stuck=bike.z
+    assert.equal(bike.speed,0)
+    assert.ok(stuck>z-1.05 && stuck<z-.86)
+    assert.ok(world.canRide(bike),'never enters the tree trunk')
+    run(world,bike,.2,{riding:true,forward:-1},hz)
+    assert.equal(bike.z,stuck,'short tap does not reverse')
+    run(world,bike,1.8,{riding:true,forward:-1},hz)
+    assert.ok(bike.z<stuck-1.4)
+    assert.ok(bike.backing && bike.speed>1.1 && bike.speed<=1.2+1e-8)
+    assert.ok(bike.vz<0 && world.canRide(bike))
+    run(world,bike,1.3,{riding:true,brake:true,forward:-1},hz)
+    assert.equal(bike.speed,0)
+    assert.equal(bike.backing,false)
+    const stopped=bike.z
+    run(world,bike,.7,{riding:true,brake:true,forward:-1,right:1},hz)
+    assert.equal(bike.z,stopped)
+  }
+})
+
+test('backward input first slows forward motion, then uses only a low-speed reverse', () => {
+  const world=createCampusWorld(new Scene())
+  const bike=world.spawn()
+  run(world,bike,3,{riding:true,forward:1})
+  const first=bike.z
+  run(world,bike,.55,{riding:true,forward:-1})
+  assert.ok(bike.z>first && bike.speed>3 && !bike.backing)
+  run(world,bike,.58,{riding:true,forward:-1})
+  assert.ok(bike.speed<.1 && !bike.backing)
+  run(world,bike,1.4,{riding:true,forward:-1,fast:true})
+  assert.ok(bike.backing && bike.speed<=1.2+1e-8)
+})
+
+test('a shallow tree overlap can move out but not farther in or through a trunk', () => {
+  const {world,x,z}=libraryTreeWorld()
+  const state=(oz)=>{
+    const y=groundHeight(x,oz)
+    return {x,z:oz,y,ground:y,yaw:0,vx:0,vz:0,vy:0,steer:0,speed:0,distance:0,grounded:true}
+  }
+  const near=state(z-.78)
+  assert.ok(!world.canRide(near))
+  run(world,near,1,{riding:true,forward:1})
+  assert.equal(near.z,z-.78)
+  run(world,near,1.3,{riding:true,forward:-1})
+  assert.ok(near.z<z-1.2 && world.canRide(near) && near.backing)
+  const inside=state(z)
+  run(world,inside,3,{riding:true,forward:-1})
+  assert.equal(inside.z,z,'cannot move through a solid trunk')
+})
+
+test('forward at sprint speed and reverse on slow screens both stop at obstacles', () => {
+  const scene=new Scene()
+  const mesh=new InstancedMesh(new BoxGeometry(),undefined,2)
+  for (const [i,z] of [241,259].entries()) {
+    mesh.setMatrixAt(i,new Matrix4().makeScale(20,3,.18).setPosition(939,1.5,z))
+  }
+  scene.add(mesh)
+  const world=createCampusWorld(scene)
+  const bike=world.spawn(939,250,0)
+  for(let i=0;i<32;i++) world.step(bike,{riding:true,forward:1,fast:true},.25)
+  assert.equal(bike.speed,0)
+  assert.ok(bike.z>258 && bike.z<258.31 && world.canRide(bike))
+  for(let i=0;i<80;i++)world.step(bike,{riding:true,forward:-1},.25)
+  assert.equal(bike.speed,0)
+  assert.ok(bike.z>241.71 && bike.z<242 && world.canRide(bike))
+})
+
+test('reverse recovery does not roll from the bank into water', () => {
+  const scene=new Scene()
+  const hole=new Shape([new Vector2(930,-248),new Vector2(947,-248),
+    new Vector2(947,-252),new Vector2(930,-252)])
+  scene.add(new Mesh(new ShapeGeometry(hole).rotateX(-Math.PI/2)))
+  const world=createCampusWorld(scene)
+  const bike=world.spawn(939,254,0)
+  assert.equal(world.floorAt(939,251),null)
+  run(world,bike,7,{riding:true,forward:-1})
+  assert.ok(bike.z>=252 && bike.z<252.05)
+  assert.equal(bike.speed,0)
 })
 
 test('walk up the Mingde footbridge, over its raised lip and back down the other side', async () => {

@@ -79,7 +79,7 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLaugh,
       e.preventDefault()
       if (!e.repeat) shortcuts[e.code]()
     } else if (movement.has(e.code)) {
-      if (e.code === 'Space' && e.target.closest?.('button')) return
+      if (e.code === 'Space' && !state.riding && e.target.closest?.('button')) return
       e.preventDefault()
       if (e.code === 'Space' && !state.riding && !e.repeat) jump = true
       keys.add(e.code)
@@ -168,7 +168,7 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLaugh,
     return input
   }
   function setState(next) {
-    const { active, firstPerson, riding, nearbyBike, mustStop, canEmote, laughing } = state
+    const { active, firstPerson, riding, nearbyBike, mustStop, canEmote, laughing, backing } = state
     Object.assign(state, next)
     if (active !== state.active) {
       reset()
@@ -201,10 +201,11 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLaugh,
     if (!active || riding !== state.riding) {
       jump = false
       const verb = state.riding ? '刹车' : '跳跃'
-      help.textContent = (state.riding ? 'W 踩踏 · S 减速 · A/D 转向' : 'WASD 移动') +
+      help.textContent = (state.riding ? 'W 踩踏 · S 刹停／长按倒退 · A/D 转向' : 'WASD 移动') +
         ' · Shift 加速 · 空格' + verb + ' · 拖动看四周'
       action.replaceChildren(createElement(state.riding ? CirclePause : ArrowUp), verb)
     }
+    if (!active || backing!==state.backing) hud.toggleAttribute('data-backing',!!state.backing)
     const kmh = String(Math.round(Math.abs(state.speed) * 3.6))
     if (speed.textContent !== kmh) speed.textContent = kmh
   }

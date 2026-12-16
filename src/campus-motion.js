@@ -7,6 +7,8 @@ const key = (x, z) => z * 256 + x
 // Mingde’s top stair meets a .24 m deck lip in a single .3975 m rise.
 const stepUp = .4
 const walkRadius = .36, bikeRadius = .62
+// Backpedalling is a slow foot-scoot after braking, not a reverse gear.
+const reverseDelay = .28, reverseLimit = 1.2, maxEscapeOverlap = .28
 const approach = (v, target, dv) => v + clamp(target - v, -dv, dv)
 
 // Build once from the *static* campus, before adding the visitor and bicycle.
@@ -148,6 +150,29 @@ export function createCampusWorld(scene) {
     }
     return false
   }
+  // A bike can inherit a shallow overlap after mounting or when floor
+  // clearance changes at a sloped edge. Permit only motion out of that
+  // overlap. Don't let a moving bicycle punch through fresh obstacles.
+  function overlap(o,x,z,bottom,top,radius) {
+    const r = o.top < bottom + .3 ? .21 : radius
+    const dy = offset(o,x,z,r)
+    if (dy === null || o.bottom + dy >= top || o.top + dy <= bottom) return null
+    if (o.det != null) return Infinity
+    const dx=x-o.x, dz=z-o.z
+    return Math.min(o.w+r-Math.abs(dx*o.c+dz*o.s),o.d+r-Math.abs(dz*o.c-dx*o.s))
+  }
+  function escapesOverlap(x,z,y,px,pz,nextY,height) {
+    const beforeTop=y+height, afterTop=Math.max(y,nextY)+height
+    let improving=false
+    for (const o of near(px,pz) ?? []) {
+      const after=overlap(o,px,pz,nextY+stepUp,afterTop,bikeRadius)
+      if (after == null) continue
+      const before=overlap(o,x,z,y+stepUp,beforeTop,bikeRadius)
+      if (before == null || before > maxEscapeOverlap || after > before + 1e-8) return false
+      improving ||= after < before - 1e-8
+    }
+    return improving
+  }
   function isClear(x,z,y,radius=walkRadius,height=1.62) {
     return y != null && floorAt(x,z,y) != null && !blocked(x,z,y+stepUp,y+height,radius)
   }
@@ -195,19 +220,32 @@ export function createCampusWorld(scene) {
     const ticks = Math.ceil(dt*75)
     for (let tick=0;tick<ticks;tick++) {
       const h = dt/ticks
+      let longitudinal = 0
       if (riding) {
-        const braking = brake || forward < 0
-        const target = braking ? 0 : forward * (fast ? 10 : 7)
-        const accel = braking ? 6.5 : target > state.speed ? 2.6 : target ? 1.5 : .8
-        state.speed = approach(state.speed,target,accel*h)
-        state.steer = damp(state.steer,-right * (.55-.027*state.speed),9,h)
-        // Let the rider push off sideways when the front wheel meets a
-        // wall. Steering alone while parked must not spin the whole bike.
-        const push = forward>0 && !braking ? 2.6*forward : 0
-        state.yaw += state.steer * Math.max(push, Math.min(4.5, state.speed)) * h
-        state.vx = Math.sin(state.yaw)*state.speed
-        state.vz = Math.cos(state.yaw)*state.speed
+        const previous = state.backing ? -state.speed : state.speed
+        // Use the regular brake before reversing. A brief tap stays a brake,
+        // and Space (including the touch brake) never backs the bike up.
+        const reversing = state.grounded && forward < -.1 && !brake
+        state.reverseHold = reversing && previous <= .015
+          ? Math.min(reverseDelay,(state.reverseHold || 0)+h) : 0
+        const target = brake ? 0 : forward < 0
+          ? (state.reverseHold >= reverseDelay ? reverseLimit*forward : 0)
+          : forward * (fast ? 10 : 7)
+        const changesDirection = previous * target < 0
+        const accel = brake || forward < 0 && !target || changesDirection ? 6.5
+          : target < 0 ? 1.7 : target > previous ? 2.6 : target ? 1.5 : .8
+        longitudinal = approach(previous,target,accel*h)
+        state.steer = damp(state.steer,-right * (.55-.027*Math.abs(longitudinal)),9,h)
+        // Forward pressure still lets the rider steer off a contact;
+        // the steering sense reverses when walking the bike backward.
+        const push = brake ? 0 : (target < 0 ? forward : Math.max(0,forward)*2.6)
+        const direction = Math.sign(longitudinal || push)
+        state.yaw += direction*state.steer * Math.max(Math.abs(push),Math.min(4.5,Math.abs(longitudinal))) * h
+        state.vx = Math.sin(state.yaw)*longitudinal
+        state.vz = Math.cos(state.yaw)*longitudinal
       } else {
+        state.backing = false
+        state.reverseHold = 0
         state.steer = 0
         const scale = (fast ? 5.8 : 2.65)/Math.max(1,Math.hypot(forward,right))
         const vx = scale*(forward*Math.sin(yaw) - right*Math.cos(yaw))
@@ -224,9 +262,13 @@ export function createCampusWorld(scene) {
       const x = state.x, z = state.z
       const dx = state.vx*h, dz = state.vz*h
       const floor = state.ground ?? state.y
+      const canEscape = riding && state.grounded && !brake && Math.abs(forward)>.1 &&
+        Math.abs(longitudinal) <= 1.25 && (dx !== 0 || dz !== 0)
       function move(px,pz) {
         const y = floorAt(px,pz,floor)
-        if (y == null || blocked(px,pz,y+stepUp,Math.max(y,state.y)+height,radius)) return false
+        if (y == null) return false
+        if (blocked(px,pz,y+stepUp,Math.max(y,state.y)+height,radius) &&
+            (!canEscape || !escapesOverlap(x,z,floor,px,pz,y,height))) return false
         state.x = px
         state.z = pz
         state.ground = y
@@ -240,6 +282,11 @@ export function createCampusWorld(scene) {
       const distance = Math.hypot(state.x-x,state.z-z)
       state.distance += distance
       state.speed = distance/h
+      if (riding) {
+        state.backing = longitudinal < 0 && state.speed > 0
+        state.vx = (state.x-x)/h
+        state.vz = (state.z-z)/h
+      }
       const base = state.ground ?? floor
       if (state.grounded) state.y = base
       else {

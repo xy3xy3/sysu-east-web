@@ -61,3 +61,23 @@ test('both views keep hands at the bars and feet on the pedals while steering', 
     }
   }
 })
+
+test('belly laugh deforms the face through both beats and restores the same rest geometry', () => {
+  const frog=createFrog()
+  const body=frog.root.getObjectByName('fullBody')
+  const teeth=frog.root.getObjectByName('laughTeeth')
+  pose(frog,{})
+  const positions=body.geometry.getAttribute('position')
+  const rest=Array.from(positions.array)
+  const version=positions.version
+  pose(frog,{time:.14})
+  assert.equal(positions.version,version)
+  for (const t of [.66,1.4,1.97,2.66]) {
+    pose(frog,{time:t,laughTime:t})
+    assert.ok(positions.array.some((value,i)=>value!==rest[i]))
+    if(t===.66 || t===2.66) assert.equal(teeth.visible,true)
+  }
+  pose(frog,{time:3.3})
+  assert.equal(teeth.visible,false)
+  assert.deepEqual(Array.from(positions.array),rest)
+})

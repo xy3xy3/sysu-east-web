@@ -139,3 +139,17 @@
   #roam-extras kbd { display: none }
   #roam-toast { bottom: auto; top: calc(max(var(--edge),env(safe-area-inset-top)) + 58px) }
 }
+
+#roam-hud[data-backing] .roam-readout::before {
+  content:'倒退';
+  margin-right:4px;
+  color:#0d5b49;
+  font-weight:700;
+}
+@media (max-width:440px) {
+  #roam-hud[data-backing] .roam-readout { position:relative }
+  #roam-hud[data-backing] .roam-readout::before {
+    position:absolute; top:100%; left:0; background:#eff6f1;
+    border-radius:3px; padding:2px 4px;
+  }
+}

@@ -48,6 +48,8 @@ export function createRoaming(scene) {
     lastTime = undefined
     if (!value) {
       person.speed = person.steer = person.vx = person.vz = 0
+      person.backing=false
+      person.reverseHold=0
       laughStart = null
       modelYaw=person.yaw
       emoteTurn=false
@@ -69,7 +71,7 @@ export function createRoaming(scene) {
 
   function relocate(x, y, z, yaw) {
     Object.assign(person, {x, y, z, yaw, ground: y, grounded: true,
-      speed: 0, steer: 0, vx: 0, vz: 0, vy: 0})
+      speed: 0, steer: 0, vx: 0, vz: 0, vy: 0, backing:false, reverseHold:0})
   }
 
   function mount() {
@@ -84,17 +86,31 @@ export function createRoaming(scene) {
 
     if (person.speed > 1.1 || !person.grounded) return
     const s = Math.sin(person.yaw), c = Math.cos(person.yaw)
-    for (const [right, forward] of [[1, 0], [-1, 0], [1, -0.5], [-1, -0.5], [0, -1.35]]) {
+    for (const [right,forward] of [[1,0],[-1,0],[1,-.5],[-1,-.5],[0,-1.35],
+        [1.42,0],[-1.42,0],[.92,-1.25],[-.92,-1.25],[0,1.47]]) {
       const x = person.x - c * right + s * forward
       const z = person.z + s * right + c * forward
-      const y = world.floorAt(x, z, person.y)
-      if (y == null || Math.abs(y - person.y) > 0.45 || !world.isClear(x, z, y)) continue
-      Object.assign(parked, {x: person.x, y: person.y, z: person.z, yaw: person.yaw})
-      relocate(x, y, z, person.yaw)
-      yaw = wrap(person.yaw + rideOffset)
-      riding = false
-      break
+      const y = world.floorAt(x,z,person.y)
+      if (y==null || Math.abs(y-person.y)>.45 || !world.isClear(x,z,y)) continue
+      // Don't dismount across a trunk, wall, or gap, even if the far endpoint is open.
+      let clear = true
+      for(let t=.18;t<1;t+=.18) {
+        const tx=person.x+(x-person.x)*t,tz=person.z+(z-person.z)*t
+        const h=world.floorAt(tx,tz,person.y)
+        if(h==null || Math.abs(h-person.y)>.38 || !world.isClear(tx,tz,h,.29,1.6)) {
+          clear=false
+          break
+        }
+      }
+      if(!clear) continue
+      Object.assign(parked, {x:person.x,y:person.y,z:person.z,yaw:person.yaw})
+      relocate(x,y,z,person.yaw)
+      yaw=wrap(person.yaw+rideOffset)
+      riding=false
+      return
     }
+    return '旁边没有下车空间，按住 S 慢慢倒出来'
+
   }
 
   function laugh() {
@@ -140,6 +156,7 @@ export function createRoaming(scene) {
       active: true, firstPerson, riding, nearbyBike: nearBike(person, parked),
       speed: person.speed, mustStop: riding && (person.speed > 1.1 || !person.grounded),
       laughing: laughStart != null, canEmote: !riding && person.grounded,
+      backing:riding && !!person.backing,
     }
   }
 
@@ -155,8 +172,8 @@ export function createRoaming(scene) {
     world.step(person, {...input, yaw, riding, fast: input.sprint}, dt)
     const travelled = person.distance - distanceBefore
     if (riding) {
-      pedalPhase += travelled * 2.02
-      bikeDistance += travelled
+      if (!person.backing) pedalPhase += travelled * 2.02
+      bikeDistance += travelled * (person.backing ? -1 : 1)
       if (Math.abs(input.right) > 0.1) rideOffset *= Math.exp(-dt * 4.5)
     } else walkPhase += travelled * 4
     const bikeAt = riding ? person : parked

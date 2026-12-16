@@ -6,3 +6,9 @@
 - [HOBBY FROG 1:12 手办照片](https://www.bombusbee.net/product/hobby-frog-milk-frog-action-figure/)：用不同角度辅助核对手背、脚和腹部厚度。手办为可动结构，不用它的关节分件线作为皮肤参考。
 
 模型同时参考用户提供的五视图，使用项目自己的网格和材质，不包含上述图片或模型文件。第一人称验收需要分别看平视、低头、侧移、跑跳与骑行；第三人称检查相同动作是否还看得出完整的梨形和连续的四肢。
+
+### 捧腹笑动作
+
+用户提供的动作片和 [公开可保存的站立捧腹片段](https://naiwahub.com/zh/memes/ghn-naiwa-universe-16da121cfe57) 共同提供动作节奏，[YouTube 公开进度条预览](https://www.youtube.com/watch?v=X4_KoY2BQdA&t=4s) 用于交叉核对主要姿态。片段有共享或相似镜头，不是独立动作采集。游戏动作取短版：扶腹、后仰大笑、双手重新扶腹、屈膝前倾、直身再笑并复位。不照搬后段抱头和倒地，也不随站点分发视频或原声。
+
+模型调研可对照 [KuroCat 的 GLB 和面部动作代码](https://github.com/qianyiai/KuroCat/blob/main/src/naiwaDeskGlbDev.ts) 与 [gyz6666 的静态 3D 模型](https://github.com/gyz6666/naiwa-static-model)。本项目仍使用自建网格，未导入这些第三方资产。
