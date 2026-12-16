@@ -71,6 +71,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   controls.screenSpacePanning = false
   const target = controls.target
   let animation, tourIndex, frameId, roaming, roamUI, orbitPose
+  let roamMapOpen = false
   let lastRoamUI = -Infinity, pendingRoam
   let recentFrame, averageFrame = 16.7, ratioScale = 1, checkQualityAt = 0
   let shadowAnchor, waterIdleTimer
@@ -178,6 +179,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     clearTimeout(waterIdleTimer)
     waterIdleTimer = undefined
     if (orbitPose) {
+      if (roamMapOpen) return
       const pos = roaming.render(camera, now, roamUI.readInput())
       adaptRoam(now)
       chooseVegetation(camera,true,ratioScale<.77)
@@ -283,6 +285,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     camera.position.copy(orbitPose.camera)
     target.copy(orbitPose.target)
     orbitPose = null
+    roamMapOpen = false
     useShadows()
     renderer.setPixelRatio(pixelRatio())
     controls.enabled = true
@@ -291,8 +294,21 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     camera.fov = clamp(40 / camera.aspect, 40, 61)
     camera.updateProjectionMatrix()
     controls.update()
-    roamUI.setState({ active: false })
+    roamUI.setState({ active: false, mapOpen: false })
     invalidate()
+  }
+  function setRoamMap(open) {
+    if (!orbitPose || roamMapOpen === open) return
+    roamMapOpen = open
+    roamUI.setState({mapOpen: open})
+    roaming.pause()
+    invalidate()
+  }
+  function teleportRoam(x,z) {
+    if (!orbitPose || !roamMapOpen || !roaming.teleport(x,z)) return false
+    roamUI.setState(roaming.status())
+    invalidate()
+    return true
   }
   function toggleRoamView() {
     if (!orbitPose) return
@@ -346,6 +362,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     render(performance.now(), false)
   }
   return { fly, zoom, north, focus, tour, stop, invalidate, drawFrame,
+    isRoaming: () => !!orbitPose, setRoamMap, teleportRoam,
     useRoamUI: ui => { roamUI = ui }, enterRoam, exitRoam, toggleRoamView, toggleRide,
     roamLaugh: () => { if (orbitPose) { roaming.laugh(); roamUI.setState(roaming.status()) } },
     roamSummon: () => {

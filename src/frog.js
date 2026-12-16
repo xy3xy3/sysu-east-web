@@ -13,10 +13,10 @@ const profile = [
   [.425,.001,-.025,-.023], [.444,.139,-.142,.10], [.484,.242,-.226,.186],
   [.545,.306,-.281,.25], [.62,.349,-.312,.306], [.703,.366,-.324,.337],
   [.785,.367,-.325,.351], [.866,.354,-.311,.344], [.947,.331,-.289,.318],
-  [1.027,.302,-.263,.274], [1.105,.266,-.235,.222], [1.175,.231,-.204,.18],
-  [1.238,.204,-.177,.158], [1.297,.183,-.153,.153], [1.35,.17,-.129,.157],
+  [1.027,.302,-.263,.274], [1.105,.266,-.235,.222], [1.175,.235,-.207,.182],
+  [1.238,.209,-.180,.162], [1.297,.188,-.157,.156], [1.35,.173,-.133,.160],
   [1.395,.163,-.108,.164], [1.435,.151,-.089,.157], [1.472,.139,-.066,.144],
-  [1.507,.116,-.043,.123], [1.535,.087,-.022,.099], [1.554,.047,.007,.071],
+  [1.507,.119,-.045,.126], [1.535,.087,-.022,.099], [1.554,.047,.007,.071],
   [1.562,.001,.039,.041],
 ]
 
@@ -307,7 +307,7 @@ function limb(root, material, arm) {
   const cos = angles.map(Math.cos), sin = angles.map(Math.sin)
   const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
   const axis = new T.Vector3(), u = new T.Vector3(), v = new T.Vector3()
-  const normal = new T.Vector3(), blended = new T.Vector3()
+  const normal = new T.Vector3(), blended = new T.Vector3(), jointShade = new T.Vector3()
   const mid = new T.Vector3(), start = new T.Vector3(), end = new T.Vector3()
   for (let i=0;i<=rows;i++) {
     const shade = new T.Color(arm ? shell : honey).lerp(new T.Color(tips), smoothstep(i,arm?9:8,12))
@@ -317,7 +317,10 @@ function limb(root, material, arm) {
   const mesh = new T.Mesh(g,material)
   mesh.frustumCulled = false
   root.add(mesh)
-  function bend() {
+  function bend(shadeRotation) {
+    // At the waterline the same shoulder/hip normal has to follow the leaned body.
+    if (shadeRotation) jointShade.set(0,arm ? .20 : -.23,0).applyQuaternion(shadeRotation)
+    else jointShade.set(0,arm ? .20 : -.23,0)
     // The control point makes the midpoint of the Bézier hit the joint.
     mid.copy(b).multiplyScalar(2).addScaledVector(a,-.5).addScaledVector(c,-.5)
     for (let i=0;i<=rows;i++) {
@@ -337,7 +340,7 @@ function limb(root, material, arm) {
         // Match the pear-shaped torso's shading at shoulder and hip seams.
         normal.set(x,y,z)
         if (i<6) {
-          blended.set(start.x+r*x,start.y+r*y-a.y+(arm ? .2 : -.23),1.24*(start.z+r*z-a.z)).normalize()
+          blended.set(start.x+r*x,start.y+r*y-a.y,1.24*(start.z+r*z-a.z)).add(jointShade).normalize()
           normal.lerp(blended,1-smoothstep(i,2,6)).normalize()
         }
         n.setXYZ(k,normal.x,normal.y,normal.z)
@@ -345,7 +348,49 @@ function limb(root, material, arm) {
     }
     p.needsUpdate = n.needsUpdate = true
   }
-  return {a,b,c,bend}
+  return {a,b,c,bend,mesh}
+}
+
+// Normalized breaststroke in metres relative to the waterline. The arms
+// catch and sweep before the heels gather; the feet whip out and close
+// during the forward reach, followed by a genuine low-motion glide.
+const swimArms = [
+  // time, elbow x/y/z, wrist x/y/z, wrist yaw
+  [0,   .176,-.034,.55,  .125,.026,.850, .05],
+  [.13, .239,-.038,.54,  .286,.051,.798, .48],
+  [.27, .352,-.057,.43,  .486,-.018,.559, .98],
+  [.41, .352,-.102,.33,  .268,-.108,.407, .38],
+  [.55, .232,-.141,.31,  .106,-.093,.481,-.43],
+  [.72, .183,-.075,.45,  .128,.005,.723,-.17],
+  [.86, .168,-.033,.535, .120,.023,.843, .02],
+  [1,   .176,-.034,.55,  .125,.026,.850, .05],
+]
+const swimLegs = [
+  // time, knee x/y/z, ankle x/y/z, toe turnout
+  [0,   .142,-.279,-.638,.117,-.241,-1.027,.10],
+  [.24, .190,-.305,-.614,.156,-.257,-.970, .18],
+  [.40, .283,-.354,-.514,.307,-.204,-.735, .63],
+  [.52, .352,-.308,-.533,.451,-.233,-.751,1.01],
+  [.65, .274,-.296,-.624,.315,-.265,-.932, .67],
+  [.81, .148,-.267,-.682,.126,-.239,-1.049,.16],
+  [1,   .142,-.279,-.638,.117,-.241,-1.027,.10],
+]
+
+function swimKey(track,t,joint,end,s) {
+  let i = 0
+  const last = track.length-1
+  while (i<last-1 && track[i+1][0]<t) i++
+  const a=track[i], b=track[i+1], p=track[i-1] || track[last-1], n=track[i+2] || track[1]
+  const t0=i===0 ? p[0]-1 : p[0], t3=i===last-1 ? n[0]+1 : n[0]
+  const span=b[0]-a[0], u=(t-a[0])/span
+  const weight=u*u*(3-2*u), tangent=span*u*(1-u)
+  function value(k) {
+    return lerp(a[k],b[k],weight)+tangent*(
+      (b[k]-p[k])*(1-u)/(b[0]-t0) - (n[k]-a[k])*u/(t3-a[0]))
+  }
+  joint.set(s*value(1),value(2),value(3))
+  end.set(s*value(4),value(5),value(6))
+  return value(7)
 }
 
 // +Z is forward; root is placed at ground level, coinciding with the bike
@@ -393,12 +438,12 @@ export function createFrog() {
   let lastOpen=0, lastHead=0
   const limbs = [-1,1].map(s => {
     const eye = parts(face,[
-      oval(0,0,0,.044,.038,.026,0x677b36),
-      oval(0,0,.012,.039,.033,.022,0x92c16c),
-      oval(-s*.001,.001,.029,.0245,.025,.012,0x0d1912),
-      oval(-.008,.01,.04,.0044,.0042,.002,0xf1f6dc),
+      oval(0,0,0,.040,.035,.023,0x677b36),
+      oval(0,0,.010,.036,.031,.020,0x92c16c),
+      oval(-s*.001,.001,.026,.023,.023,.012,0x0d1912),
+      oval(-.007,.009,.037,.0042,.0040,.002,0xf1f6dc),
     ])
-    eye.position.set(.088*s,1.455,faceDepth(.088*s,1.455)-.005)
+    eye.position.set(.088*s,1.455,faceDepth(.088*s,1.455)-.007)
     eye.rotation.y = s*.41
     const lid = new T.Mesh(eyelid(s),skin)
     face.add(lid)
@@ -413,8 +458,82 @@ export function createFrog() {
   })
   root.traverse(obj => { if (obj.isMesh) obj.receiveShadow = true })
 
+  function swim(time,phase,firstPerson) {
+    const treading=!Number.isFinite(phase)
+    const raw=treading ? time*.64 : phase/(2*Math.PI)
+    const q=raw-Math.floor(raw)
+    const upstroke=treading ? .42+.29*Math.sin(raw*2*Math.PI)
+      : smoothstep(q,.13,.34)*(1-smoothstep(q,.39,.67))
+    const tilt=treading ? .72-.08*upstroke : 1.115-.29*upstroke
+    const head=Math.round(220*(.31-.12*upstroke-tilt))/220
+    body.visible=!firstPerson
+    torso.visible=false
+    body.rotation.set(tilt,0,treading ? .029*Math.sin(raw*2*Math.PI) : 0)
+    body.scale.set(1,1,1)
+    body.position.set(0,-.16+.078*upstroke,-.072-.02*upstroke)
+    body.position.add(target.set(0,-.90,0).applyQuaternion(body.quaternion))
+    body.updateMatrix()
+    if(!firstPerson) {
+      if (lastOpen!==0 || head!==lastHead) {
+        sculpt(0,head)
+        lastOpen=0
+        lastHead=head
+      }
+      face.rotation.x=head
+      face.position.copy(facePivot).sub(target.copy(facePivot).applyQuaternion(face.quaternion))
+      teeth.visible=false
+    }
+    for (const {arm,leg,eye,lid,hand,foot,open,s} of limbs) {
+      arm.a.set(s*.144,1.145,-.016).applyMatrix4(body.matrix)
+      arm.mesh.visible=hand.visible=true
+      leg.mesh.visible=foot.visible=!firstPerson
+      eye.visible=true
+      eye.scale.y=1-.84*(1-smoothstep(Math.abs(time%4.3-3.6),.018,.1))
+      lid.visible=false
+      hand.geometry=open
+      hand.morphTargetInfluences[0]=.28+.12*upstroke
+      if(treading) {
+        const cycle=raw*2*Math.PI
+        const sweep=Math.sin(cycle), lift=Math.cos(cycle)
+        arm.b.set(s*(.243+.034*sweep),-.108,.228+.026*lift)
+        arm.c.set(s*(.299+.080*sweep),-.033+.039*lift,.371+.058*sweep)
+        hand.rotation.set(-1.24,.34*s+.36*s*sweep,-.12*s)
+        if (!firstPerson) {
+          const kick=Math.sin(cycle+s*1.40)
+          leg.b.set(.22*s,-.404+.06*kick,-.330)
+          leg.c.set(s*(.201+.074*kick),-.455-.06*kick,-.575+.10*kick)
+          foot.rotation.set(.36*kick,Math.PI-.38*s,0)
+        }
+      } else {
+        const turn=swimKey(swimArms,q,arm.b,arm.c,s)
+        hand.rotation.set(-1.53+.41*upstroke,turn*s,-.11*s)
+        if (!firstPerson) {
+          const toes=swimKey(swimLegs,q,leg.b,leg.c,s)
+          foot.rotation.set(.12+.36*upstroke,Math.PI-s*toes,-s*.10*upstroke)
+        }
+      }
+      if (firstPerson) {
+        // At eye level keep the visible forearm, not a shoulder that fills
+        // a corner when the camera pitches down towards the water.
+        arm.a.lerp(arm.b,.56)
+        arm.b.lerp(arm.c,.22)
+      }
+      arm.bend(body.quaternion)
+      hand.position.copy(arm.c)
+      if (!firstPerson) {
+        leg.a.set(s*.131,.617,-.008).applyMatrix4(body.matrix)
+        leg.bend(body.quaternion)
+        foot.position.copy(leg.c)
+      }
+    }
+  }
+
   function update({time=0, speed=0, phase=0, bikePose, firstPerson=false, airborne=false,
-    strideForward=1, strideRight=0, laughTime=null}={}) {
+    strideForward=1, strideRight=0, laughTime=null, swimming=false, swimPhase=null}={}) {
+    if (swimming && !bikePose) {
+      swim(time,swimPhase,firstPerson)
+      return
+    }
     body.visible = !firstPerson
     torso.visible = firstPerson
     // Looking along +Z, camera-right is -X. In chase view the root already
@@ -470,6 +589,7 @@ export function createFrog() {
       torso.matrixWorldNeedsUpdate = true
     }
     for (const [i,{eye,lid,hand,foot,open,grip,arm,leg,s}] of limbs.entries()) {
+      leg.mesh.visible=foot.visible=true
       hand.geometry = bikePose ? grip : open
       hand.morphTargetInfluences[0]=hold*(1-.43*regrip)
       const blink=(1-smoothstep(Math.abs(time%4.3-3.6),.018,.112))

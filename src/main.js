@@ -127,7 +127,7 @@ function closeSearch() {
   $('.search').classList.remove('open')
 }
 
-function bindControls() {
+function bindControls(plan) {
   $('#tags').onclick = () => {
     markers.hidden = !markers.hidden
     setTagState()
@@ -171,9 +171,20 @@ function bindControls() {
     full.replaceChildren(icon(expanded ? 'Minimize' : 'Maximize'))
     full.setAttribute('aria-label', expanded ? '退出全屏' : '全屏')
   }
-  setupArchive(() => {
-    campus.exitRoam()
-    campus.stop()
+  const archive = setupArchive({
+    onOpen: () => { campus.stop(); campus.setRoamMap(true) },
+    onClose: () => campus.setRoamMap(false),
+    canTeleport: campus.isRoaming,
+    onTeleport: campus.teleportRoam,
+    planWidth: plan.naturalWidth,
+    planHeight: plan.naturalHeight,
+  })
+  window.addEventListener('keydown', event => {
+    if (campus.isRoaming() || event.code !== 'KeyM' || event.repeat || event.isComposing ||
+        event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+        event.target.closest?.('input, textarea, select, [contenteditable]')) return
+    event.preventDefault()
+    archive.toggle()
   })
   campus.useRoamUI(createRoamUI({
     canvas: $('#world'),
@@ -196,6 +207,7 @@ function bindControls() {
     onLaugh: campus.roamLaugh,
     onSummon: campus.roamSummon,
     onLook: campus.roamLook,
+    onMap: archive.toggle,
   }))
 }
 
@@ -211,7 +223,7 @@ async function init() {
     active = start
   }
   campus = viewer($('#world'), plan, renderUI, () => setTour(false), closeups[start?.id])
-  bindControls()
+  bindControls(plan)
   window.addEventListener('hashchange', () => {
     const destination = places.find(place => place.id === location.hash.slice(1))
     if (destination) focusPlace(destination)

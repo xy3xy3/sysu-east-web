@@ -2,6 +2,7 @@
 #roam-enter:hover { background: #d0eadb }
 #app.roaming :is(nav, .search, .tools, #labels) { display: none }
 #app.roaming #world { touch-action: none }
+#app.roaming:has(#roam-hud[data-pointer-locked]) #world { cursor: none }
 #roam-hud {
   position: fixed; inset: 0;
   user-select: none; pointer-events: none;
@@ -124,6 +125,7 @@
 #roam-extras button:hover:not(:disabled) { background: #e6f1ec }
 #roam-extras button:disabled { opacity: .55; cursor: default }
 #roam-extras button[aria-pressed=true] { background: #e6f1ec }
+#roam-lock[hidden], #roam-hud[data-pointer-locked] #roam-lock { display: none }
 #roam-extras svg { width: 16px; height: 16px }
 #roam-extras kbd { font: 12px/1.5 system-ui; border: 1px solid #00694738; padding: 0 3px; border-radius: 3px }
 #roam-hud[data-first-person] #roam-extras { top: calc(var(--edge) + 120px) }
@@ -138,6 +140,16 @@
   }
   #roam-extras kbd { display: none }
   #roam-toast { bottom: auto; top: calc(max(var(--edge),env(safe-area-inset-top)) + 58px) }
+}
+@media (pointer: coarse) {
+  #roam-lock { display: none }
+}
+
+#roam-hud[data-swimming] .roam-readout::before {
+  content: '游泳';
+  margin-right: 4px;
+  color: #13678b;
+  font-weight: 700;
 }
 
 #roam-hud[data-backing] .roam-readout::before {

@@ -40,20 +40,23 @@ export function createRoaming(scene) {
   let yaw = person.yaw, pitch = -0.09, rideOffset = 0
   let modelYaw=person.yaw, emoteTurn=false
   let firstPerson = false, riding = false, lastTime, clock = 0
-  let walkPhase = 0, pedalPhase = 0, bikeDistance = 0, laughStart = null
+  let walkPhase = 0, pedalPhase = 0, bikeDistance = 0, laughStart = null, swimPhase = 0
   let chaseFraction = 1
 
   function visible(value) {
     bike.group.visible = frog.root.visible = shadow.visible = value
     lastTime = undefined
-    if (!value) {
-      person.speed = person.steer = person.vx = person.vz = 0
-      person.backing=false
-      person.reverseHold=0
-      laughStart = null
-      modelYaw=person.yaw
-      emoteTurn=false
-    }
+    if (!value) pause()
+  }
+
+  function pause() {
+    person.speed = person.steer = person.vx = person.vz = 0
+    person.backing=false
+    person.reverseHold=0
+    laughStart=null
+    modelYaw=person.yaw
+    emoteTurn=false
+    lastTime=undefined
   }
 
   function view() {
@@ -70,13 +73,13 @@ export function createRoaming(scene) {
   }
 
   function relocate(x, y, z, yaw) {
-    Object.assign(person, {x, y, z, yaw, ground: y, grounded: true,
+    Object.assign(person, {x, y, z, yaw, ground: y, grounded: true, swimming:false, waterY:null, shoreClimb:null, climbIntent:0,
       speed: 0, steer: 0, vx: 0, vz: 0, vy: 0, backing:false, reverseHold:0})
   }
 
   function mount() {
     if (!riding) {
-      if (!nearBike(person, parked) || !person.grounded || !world.canRide(parked)) return
+      if (person.swimming || !nearBike(person, parked) || !person.grounded || !world.canRide(parked)) return
       relocate(parked.x, parked.y, parked.z, parked.yaw)
       rideOffset = 0
       laughStart = null
@@ -114,13 +117,13 @@ export function createRoaming(scene) {
   }
 
   function laugh() {
-    if (riding || !person.grounded || laughStart != null) return
+    if (riding || person.swimming || !person.grounded || laughStart != null) return
     person.speed = person.vx = person.vz = 0
     laughStart = clock
   }
 
   function summon() {
-    if (riding || !person.grounded) return '站稳后再召车'
+    if (riding || person.swimming || !person.grounded) return '站稳后再召车'
     const floor = person.ground ?? person.y
     for (const range of [1.55, 2.05, 2.65]) {
       for (const angle of [-.79, .79, -1.31, 1.31, 0, -1.89, 1.89, Math.PI]) {
@@ -153,11 +156,48 @@ export function createRoaming(scene) {
 
   function status() {
     return {
-      active: true, firstPerson, riding, nearbyBike: nearBike(person, parked),
+      active: true, firstPerson, riding, swimming:!!person.swimming, nearbyBike: !person.swimming && nearBike(person, parked),
       speed: person.speed, mustStop: riding && (person.speed > 1.1 || !person.grounded),
-      laughing: laughStart != null, canEmote: !riding && person.grounded,
+      laughing: laughStart != null, canEmote: !riding && !person.swimming && person.grounded,
       backing:riding && !!person.backing,
     }
+  }
+
+  function teleport(x,z) {
+    if(!Number.isFinite(x) || !Number.isFinite(z) || x<1 || x>1563 || z<1 || z>1988) return false
+    const dryAt = (px,pz) => {
+      const wet=world.waterAt(px,pz)
+      for(const y of [world.floorAt(px,pz),world.floorAt(px,pz,.5)]) {
+        if(y!=null && (wet==null || y>wet+.075) && world.isClear(px,pz,y,.4,1.7))
+          return {x:px,z:pz,y}
+      }
+      return null
+    }
+    let landing=dryAt(x,z)
+    if(!landing && world.canSwimAt?.(x,z)) {
+      const waterY=world.waterAt(x,z)
+      landing={x,z,y:waterY-.76,waterY}
+    }
+    for(const radius of [1.5,3,5,8,12,17,23]) {
+      if(landing) break
+      for(let i=0;i<16 && !landing;i++) {
+        const angle=i*Math.PI/8
+        landing=dryAt(x+Math.sin(angle)*radius,z+Math.cos(angle)*radius)
+      }
+    }
+    if(!landing) return false
+    if(riding) {
+      Object.assign(parked,{x:person.x,y:person.y,z:person.z,yaw:person.yaw,ground:person.y,grounded:true})
+      yaw=wrap(person.yaw+rideOffset)
+      riding=false
+    }
+    relocate(landing.x,landing.y,landing.z,yaw)
+    if(landing.waterY!=null) Object.assign(person,{
+      waterY:landing.waterY, swimming:true, grounded:false, ground:null
+    })
+    pause()
+    chaseFraction=1
+    return true
   }
 
   function render(camera, now, input) {
@@ -171,6 +211,11 @@ export function createRoaming(scene) {
     const distanceBefore = person.distance
     world.step(person, {...input, yaw, riding, fast: input.sprint}, dt)
     const travelled = person.distance - distanceBefore
+    const swimming=!!person.swimming
+    if(swimming) {
+      swimPhase += dt*(person.speed>.15 ? 6.4+person.speed*.64 : 2.2)
+      laughStart=null
+    }
     if (riding) {
       if (!person.backing) pedalPhase += travelled * 2.02
       bikeDistance += travelled * (person.backing ? -1 : 1)
@@ -180,12 +225,23 @@ export function createRoaming(scene) {
     bike.update({distance: bikeDistance, phase: pedalPhase, steer: riding ? person.steer : 0})
     bike.group.position.set(bikeAt.x, bikeAt.y, bikeAt.z)
     bike.group.rotation.y = bikeAt.yaw
-    frog.root.position.set(person.x, person.y, person.z)
-    // Backpedalling and sidestepping shouldn't rotate the hips under the eyes.
-    const onFootPOV = firstPerson && !riding
-    frog.root.rotation.y = onFootPOV ? yaw : person.yaw
+    const avatarY = swimming ? (person.waterY ?? person.y) : person.y
+    frog.root.position.set(person.x, avatarY, person.z)
+    const onFootPOV = firstPerson && !riding && !swimming
+    const faceCamera=!firstPerson && !riding && !swimming && laughStart!=null
+    emoteTurn ||= faceCamera
+    const targetYaw=firstPerson && !riding ? yaw : faceCamera ? yaw+Math.PI : person.yaw
+    if(emoteTurn && !firstPerson && !riding && !swimming) {
+      const delta=wrap(targetYaw-modelYaw)
+      modelYaw=wrap(modelYaw+delta*(1-Math.exp(-dt*15)))
+      if(!faceCamera && Math.abs(delta)<.012) emoteTurn=false
+    } else {
+      modelYaw=targetYaw
+      emoteTurn=false
+    }
+    frog.root.rotation.y=modelYaw
     const floor = world.floorAt(person.x, person.z, person.ground ?? person.y)
-    shadow.visible = floor != null
+    shadow.visible = !swimming && floor != null
     if (floor != null) {
       shadow.position.set(person.x, floor + 0.045, person.z)
       shadow.scale.set(riding ? 0.75 : 1, riding ? 1.4 : 1, 1)
@@ -199,32 +255,33 @@ export function createRoaming(scene) {
     // the downward limit, so a rider can lift their gaze without a dead zone.
     const portrait = clamp((0.85 - camera.aspect) / 0.4, 0, 1)
     const gripBias = (0.31 + portrait * 0.06) * Math.min(1, (pitch + maxDown) / (maxDown - 0.09))
-    const cameraPitch = bikePOV ? pitch - gripBias : pitch
+    const cameraPitch = bikePOV ? pitch - gripBias : swimming ? clamp(pitch,-1.17,.8) : pitch
     // Lean over the round belly when looking at the feet. Keep the normal
     // forward view stable and give a narrow portrait screen enough room to
     // include the hands at the edges of the frame.
     const down = clamp((-cameraPitch - 0.63) / (maxDown - 0.63), 0, 1)
     const lean = down * down * (3 - 2 * down)
     const fov = bikePOV ? 94 + portrait * 6
+      : swimming && firstPerson ? 72+portrait*11
       : onFootPOV ? 72 + portrait * 10 + lean * (4 + portrait * 16)
       : camera.aspect < 0.8 ? 70 : 58
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
     }
-    eye.set(person.x, person.y + (bikePOV ? 1.77 : riding ? 1.84 : 1.45) + bob, person.z)
+    eye.set(person.x,avatarY+(swimming ? .24 : bikePOV ? 1.77 : riding ? 1.84 : 1.45)+bob,person.z)
     look.set(s * Math.cos(cameraPitch), Math.sin(cameraPitch), c * Math.cos(cameraPitch))
     if (firstPerson) {
-      const offset = bikePOV ? -0.10 + 0.41 * lean : 0.18 + 0.35 * lean
+      const offset = swimming ? .29 : bikePOV ? -.10+.41*lean : .18+.35*lean
       const facing = bikePOV ? person.yaw : yaw
       desired.set(eye.x + Math.sin(facing) * offset, eye.y, eye.z + Math.cos(facing) * offset)
       camera.position.copy(eye).lerp(desired, world.cameraFraction(eye, desired))
       camera.lookAt(desired.copy(camera.position).add(look))
     } else {
-      const distance = riding ? 4.6 : 3.6
-      desired.copy(eye).addScaledVector(look, -distance)
-      desired.y += 0.48
-      desired.y = Math.max(desired.y, (world.floorAt(desired.x, desired.z, person.y) ?? person.y) + 0.28)
+      const distance = swimming ? 2.55 : riding ? 4.6 : 3.6
+      desired.copy(eye).addScaledVector(look,-distance)
+      desired.y += swimming ? .85 : .48
+      desired.y = Math.max(desired.y, (world.floorAt(desired.x, desired.z, person.y) ?? avatarY) + 0.28)
       const available = world.cameraFraction(eye, desired)
       chaseFraction = available < chaseFraction ? available
         : chaseFraction + (available - chaseFraction) * (1 - Math.exp(-dt * 10))
@@ -238,9 +295,10 @@ export function createRoaming(scene) {
     frog.update({time: clock, speed: person.speed, phase: walkPhase, bikePose: riding ? bike.pose : null,
       strideForward: onFootPOV ? clamp((s * person.vx + c * person.vz) / speed, -1, 1) : 1,
       strideRight: onFootPOV ? clamp((s * person.vz - c * person.vx) / speed, -1, 1) : 0,
-      firstPerson, airborne: !person.grounded, laughTime: laughStart == null ? null : clock-laughStart})
+      firstPerson, swimming, swimPhase: swimming && person.speed>.15 ? swimPhase : null, airborne:!swimming && !person.grounded,
+      laughTime:laughStart==null ? null : clock-laughStart})
     return [person.x, person.z, firstPerson ? 1 : 4, -heading * deg]
   }
 
-  return {visible, view, turn, mount, laugh, summon, status, render}
+  return {visible, view, turn, mount, laugh, summon, pause, teleport, status, render}
 }
