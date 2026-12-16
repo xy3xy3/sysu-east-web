@@ -8,6 +8,7 @@ import {
 import { viewer } from './viewer.js'
 import { places, views, closeups } from './places.js'
 import { setupArchive, minimap } from './map.js'
+import { createRoamUI } from './roam-ui.js'
 
 const $ = selector => document.querySelector(selector)
 const icons = {
@@ -52,10 +53,10 @@ const labels = places.map(place => {
 })
 
 const projected = new Vector3()
-function renderUI(camera, [cx, cz, distance, heading]) {
+function renderUI(camera, [cx, cz, distance, heading], roaming = false) {
   compass.style.transform = 'rotate(' + (180 - heading) + 'deg)'
   map(cx, cz, heading)
-  if (markers.hidden) return
+  if (roaming || markers.hidden) return
 
   const w = innerWidth, h = innerHeight
   const mobile = w <= 700
@@ -170,7 +171,30 @@ function bindControls() {
     full.replaceChildren(icon(expanded ? 'Minimize' : 'Maximize'))
     full.setAttribute('aria-label', expanded ? '退出全屏' : '全屏')
   }
-  setupArchive(() => campus.stop())
+  setupArchive(() => {
+    campus.exitRoam()
+    campus.stop()
+  })
+  campus.useRoamUI(createRoamUI({
+    canvas: $('#world'),
+    onEnter: async () => {
+      closeSearch()
+      const button = $('#roam-enter')
+      button.setAttribute('aria-busy', 'true')
+      try {
+        await campus.enterRoam()
+      } catch (error) {
+        console.error(error)
+        button.textContent = '重试奶蛙漫游'
+      } finally {
+        button.removeAttribute('aria-busy')
+      }
+    },
+    onExit: campus.exitRoam,
+    onView: campus.toggleRoamView,
+    onBike: campus.toggleRide,
+    onLook: campus.roamLook,
+  }))
 }
 
 async function init() {

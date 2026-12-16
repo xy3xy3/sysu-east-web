@@ -109,7 +109,8 @@ function northGate({ at, finish, lettering }) {
       b(side*19, z, 1.7, 3.4, 0, .75, stone)
       b(side*19, z, 1.56, 3.2, .75, 1.1, 0x7c9c37)
     }
-    for (let i = 0; i < 5; i++) b.bush(side*(22 - i*i*.06), 9 + i*2.52, 2.9, 0, 2, 0x79953c)
+    // A pedestrian and bicycle exit on each side of the gate forecourt.
+    for (const i of [0, 1, 4]) b.bush(side*(22 - i*i*.06), 9 + i*2.52, 2.9, 0, 2, 0x79953c)
     for (let i = 0; i < 5; i++) {
       b.round(side*21.7, -38 + i*8.1, .88, 0, .9, granite)
       b.bush(side*21.7, -38 + i*8.1, 2, .63, 1.69, i%2 ? 0x7e9a37 : 0x507a31)

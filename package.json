@@ -7,7 +7,9 @@
     "dev": "vite",
     "test": "node test/browser.js",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:motion": "node --test test/campus-motion.js",
+    "test:roam": "pnpm build --base ./ && node test/roam.js"
   },
   "dependencies": {
     "lucide": "^1.90.0",

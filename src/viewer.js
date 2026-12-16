@@ -59,7 +59,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   controls.zoomSpeed = 1.16
   controls.screenSpacePanning = false
   const target = controls.target
-  let animation, tourIndex, frameId
+  let animation, tourIndex, frameId, roaming, roamUI, orbitPose
+  let lastRoamUI = -Infinity, pendingRoam
 
   function pose([x, z, distance, direction, elevation, height]) {
     const angle = degToRad(direction)
@@ -105,10 +106,12 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     invalidate()
   }
   function fly(view, duration = 1200, fitToScreen = true) {
+    exitRoam()
     stop()
     transition(fitToScreen ? fit(view) : view, duration)
   }
   function tour() {
+    exitRoam()
     if (tourIndex != null) return stop()
     tourIndex = 0
     transition(fit(tourStops[0]), 3400)
@@ -116,6 +119,19 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
 
   function render(now) {
     frameId = null
+    if (orbitPose) {
+      const pos = roaming.render(camera, now, roamUI.readInput())
+      scene.fog.near = 48
+      scene.fog.far = 1045
+      renderer.render(scene, camera)
+      if (now - lastRoamUI >= 50) {
+        lastRoamUI = now
+        onRender(camera, pos, true)
+        roamUI.setState(roaming.status())
+      }
+      invalidate()
+      return
+    }
     if (animation) {
       const {from, to, start, duration} = animation
       const t = clamp((now - start) / duration, 0, 1)
@@ -154,11 +170,63 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   }
   function resize() {
     camera.aspect = innerWidth / innerHeight
-    camera.fov = clamp(40 / camera.aspect, 40, 61)
+    camera.fov = orbitPose ? roamFov() : clamp(40 / camera.aspect, 40, 61)
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.35 : 1.6, Math.sqrt((software ? 850000 : 2400000) / (innerWidth * innerHeight))))
     renderer.setSize(innerWidth, innerHeight, false)
     invalidate()
+  }
+  const roamFov = () => camera.aspect < 0.8 ? 70 : 58
+  async function enterRoam() {
+    if (orbitPose || !roamUI || pendingRoam) return
+    const request = {}
+    pendingRoam = request
+    try {
+      if (!roaming) {
+        const { createRoaming } = await import('./roaming.js')
+        if (pendingRoam !== request) return
+        roaming = createRoaming(scene)
+      }
+    } finally {
+      if (pendingRoam === request) pendingRoam = null
+    }
+    stop()
+    orbitPose = {camera: camera.position.clone(), target: target.clone()}
+    controls.enabled = false
+    camera.fov = roamFov()
+    camera.near = 0.07
+    camera.far = 1150
+    camera.updateProjectionMatrix()
+    roaming.visible(true)
+    lastRoamUI = -Infinity
+    roamUI.setState(roaming.status())
+    invalidate()
+  }
+  function exitRoam() {
+    pendingRoam = null
+    if (!orbitPose) return
+    roaming.visible(false)
+    camera.position.copy(orbitPose.camera)
+    target.copy(orbitPose.target)
+    orbitPose = null
+    controls.enabled = true
+    camera.near = 2
+    camera.far = 5300
+    camera.fov = clamp(40 / camera.aspect, 40, 61)
+    camera.updateProjectionMatrix()
+    controls.update()
+    roamUI.setState({ active: false })
+    invalidate()
+  }
+  function toggleRoamView() {
+    if (!orbitPose) return
+    roaming.view()
+    roamUI.setState(roaming.status())
+  }
+  function toggleRide() {
+    if (!orbitPose) return
+    roaming.mount()
+    roamUI.setState(roaming.status())
   }
   function zoom(by) {
     const view = position()
@@ -174,6 +242,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     fly([x, z, distance, -18, 29, y * 0.39])
   }
   canvas.addEventListener('dblclick', event => {
+    if (orbitPose) return
     const ray = new T.Raycaster()
     ray.setFromCamera({x: event.clientX / innerWidth * 2 - 1, y: 1 - event.clientY / innerHeight * 2}, camera)
     const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), new T.Vector3())
@@ -191,5 +260,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     cancelAnimationFrame(frameId)
     render(performance.now())
   }
-  return { fly, zoom, north, focus, tour, stop, invalidate, drawFrame }
+  return { fly, zoom, north, focus, tour, stop, invalidate, drawFrame,
+    useRoamUI: ui => { roamUI = ui }, enterRoam, exitRoam, toggleRoamView, toggleRide,
+    roamLook: (dx, dy) => { if (orbitPose) roaming.turn(dx, dy) },
+  }
 }

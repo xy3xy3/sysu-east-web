@@ -1,0 +1,108 @@
+#roam-enter { color: var(--green); background: #e6f4ed }
+#roam-enter:hover { background: #d0eadb }
+#app.roaming :is(nav, .search, .tools, #labels) { display: none }
+#app.roaming #world { touch-action: none }
+#roam-hud {
+  position: fixed; inset: 0;
+  user-select: none; pointer-events: none;
+}
+#roam-bar, #roam-stick, .roam-actions button { pointer-events: auto; touch-action: none; -webkit-touch-callout: none }
+#roam-bar {
+  position: absolute; bottom: max(var(--edge), env(safe-area-inset-bottom));
+  left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+  width: max-content; padding: 6px; gap: 3px;
+}
+#roam-bar button {
+  height: 44px; padding: 0 12px; gap: 7px; border-radius: 6px; font-weight: 600;
+  color: var(--green); font-size: 14px;
+}
+#roam-bar button:hover { background: #e6f1ec }
+#roam-bar svg { width: 18px; height: 18px }
+#roam-bar kbd { font: 12px/20px system-ui; border: 1px solid #00694738; padding: 0 4px; border-radius: 4px }
+#roam-bar #roam-bike { background: #096bbc; color: #fff; min-width: 144px }
+#roam-bar #roam-bike:hover { background: #085eaa }
+#roam-bike kbd { border-color: #ffffff7d }
+#roam-bar #roam-bike:disabled { background: #e4edf3; color: #426077; cursor: default }
+#roam-bike:disabled kbd { display: none }
+#roam-bar #roam-exit { color: var(--ink) }
+.roam-readout {
+  border-right: 1px solid #d7dedb; padding: 0 12px 0 7px;
+  color: #526860; font: 12px system-ui; white-space: nowrap;
+}
+#roam-speed { display: inline-block; min-width: 2ch; color: var(--ink); font: bold 20px/26px system-ui; text-align: right }
+#roam-help {
+  position: absolute; top: calc(var(--edge) + 6px); right: calc(var(--edge) + 58px);
+  white-space: nowrap; font-size: 13px; color: #fff; background: #163d34de;
+  padding: 6px 12px; border-radius: 6px;
+}
+#roam-stick, .roam-actions { display: none }
+@media (min-width: 1051px) and (max-width: 1170px) and (min-height: 541px) {
+  #app:not(.roaming) nav button { padding-inline: 10px }
+}
+@media (max-width: 925px) {
+  #app:not(.roaming) nav button { padding-inline: 4px }
+}
+@media (max-width: 860px), (max-height: 540px) {
+  #app:not(.roaming) nav button { padding-inline: 0 }
+  #roam-bar button { padding-inline: 8px; gap: 5px; font-size: 13px }
+  #roam-bar #roam-bike { min-width: 106px }
+  #roam-bar kbd { display: none }
+  .roam-readout { padding-inline: 2px 6px }
+}
+@media (max-width: 370px) {
+  #app:not(.roaming) nav button { font-size: 11px }
+}
+@media (any-pointer: coarse), (max-width: 700px) {
+  #app.roaming .brand, #roam-help { display: none }
+  #app.roaming header { justify-content: end; top: max(var(--edge), env(safe-area-inset-top)) }
+  #app.roaming #minimap {
+    top: calc(max(var(--edge), env(safe-area-inset-top)) + 60px);
+    bottom: auto; left: max(var(--edge), env(safe-area-inset-left)); width: 108px;
+  }
+  #roam-hud { --reach: max(20px, env(safe-area-inset-bottom)) }
+  #roam-bar {
+    bottom: auto; transform: none; left: max(var(--edge), env(safe-area-inset-left));
+    top: max(var(--edge), env(safe-area-inset-top)); gap: 2px; padding: 4px;
+  }
+  #roam-bar button { height: 40px; padding-inline: 8px; gap: 4px; font-size: 13px }
+  #roam-bar #roam-bike { min-width: 102px }
+  #roam-bar kbd { display: none }
+  #roam-stick {
+    position: absolute; bottom: var(--reach); left: max(22px, env(safe-area-inset-left));
+    width: clamp(100px, 29vw, 132px); aspect-ratio: 1; border-radius: 50%;
+    border: 2px solid #ffffffab; background: #163d344a; display: grid; place-items: center;
+  }
+  #roam-stick > div {
+    width: 40%; aspect-ratio: 1; border-radius: 50%;
+    background: #fff; box-shadow: 0 3px 10px #132c3866;
+  }
+  .roam-actions {
+    position: absolute; bottom: var(--reach); right: max(20px, env(safe-area-inset-right));
+    display: flex; gap: 12px;
+  }
+  .roam-actions button {
+    background: #163d34dc; color: white; width: 60px; height: 60px;
+    border-radius: 50%; border: 1px solid #ffffff9c; flex-direction: column;
+    font-size: 12px; gap: 2px;
+  }
+  .roam-actions button.held { background: #009d6a }
+}
+@media (max-width: 440px) {
+  #roam-bar button { padding-inline: 6px; font-size: 12px }
+  #roam-bar #roam-exit span, #roam-view svg { display: none }
+  #roam-bar #roam-exit { width: 34px }
+  #roam-bar #roam-bike { min-width: 94px }
+  #roam-speed { font-size: 17px }
+  .roam-readout { font-size: 10px }
+}
+@media (max-width: 365px) {
+  #roam-bar #roam-bike { min-width: 76px }
+  #roam-bike svg { display: none }
+}
+@media (max-width: 610px) and (max-height: 540px) {
+  #app:not(.roaming) #minimap { width: 17vw }
+}
+@media (max-height: 390px) {
+  #roam-stick { width: 100px }
+  #app.roaming #minimap { width: 92px }
+}
