@@ -34,7 +34,7 @@ function plane(scene, shape, map, y, reflection = null) {
   }
   geometry.rotateX(-Math.PI / 2)
   const material = new T.MeshLambertMaterial({map})
-  const surface = new T.Mesh(geometry, reflection ? waterSurface(material, { reflection }) : material)
+  const surface = new T.Mesh(geometry, reflection ? waterSurface(material, { reflection, sky:scene.background }) : material)
   surface.position.y = y
   surface.receiveShadow = true
   scene.add(surface)

@@ -574,6 +574,46 @@ function grassMask(canvas, outside) {
     : outside(x, z)
 }
 
+// Bake tonal variation into the existing ground map, not a second mesh or
+// texture lookup during every frame. The pre-paint grass mask stays exact.
+function weatherGround(ctx) {
+  const size=160
+  const tile=document.createElement('canvas')
+  tile.width=tile.height=size
+  const ink=tile.getContext('2d')
+  const pixels=ink.createImageData(size,size)
+  const noise=(x,y,cells,seed)=>{
+    const sx=x*cells/size,sy=y*cells/size,ix=Math.floor(sx),iy=Math.floor(sy)
+    const hash=(i,j)=>{
+      let h=Math.imul(i%cells+13,1597334677)^Math.imul(j%cells+19,3812015801)^seed
+      h=Math.imul(h^(h>>>16),0x45d9f3b)
+      return ((h^(h>>>16))>>>0)/4294967296
+    }
+    const ax=sx-ix,ay=sy-iy
+    const u=ax*ax*(3-2*ax),v=ay*ay*(3-2*ay)
+    return THREE.MathUtils.lerp(THREE.MathUtils.lerp(hash(ix,iy),hash(ix+1,iy),u),
+      THREE.MathUtils.lerp(hash(ix,iy+1),hash(ix+1,iy+1),u),v)
+  }
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
+    const n=.46*noise(x,y,5,21)+.30*noise(x,y,13,41)+.16*noise(x,y,37,57)+.08*noise(x,y,77,79)
+    const k=(y*size+x)*4
+    const tone=Math.round(150+91*n)
+    pixels.data.set([tone+5,tone+3,tone,255],k)
+  }
+  ink.putImageData(pixels,0,0)
+  ctx.save()
+  // A small saturation correction leaves court and path markings legible.
+  ctx.globalCompositeOperation='saturation'
+  ctx.globalAlpha=.22
+  ctx.fillStyle='hsl(58,24%,50%)'
+  ctx.fillRect(0,0,width,height)
+  ctx.globalCompositeOperation='multiply'
+  ctx.globalAlpha=.31
+  ctx.fillStyle=ctx.createPattern(tile,'repeat')
+  ctx.fillRect(0,0,width,height)
+  ctx.restore()
+}
+
 export function buildGrounds(scene) {
   const p = painter()
   const { box, build } = fixtures(scene)
@@ -588,6 +628,8 @@ export function buildGrounds(scene) {
   streetDetails(p, box)
   const outside = extensions(box)
   build()
+  const isGrass = grassMask(p.canvas, outside)
+  weatherGround(p.ctx)
   terrain(scene, p.canvas, canals)
-  return grassMask(p.canvas, outside)
+  return isGrass
 }

@@ -66,19 +66,21 @@ function animateWater(renderer) {
 
 // A single opaque Lambert draw for all water. Campus water samples the shared
 // planar reflection; the exterior river only uses the procedural sky sheen.
-export function waterSurface(material, { river = false, reflection = null } = {}) {
+export function waterSurface(material, { river = false, reflection = null, sky = null } = {}) {
   const time = { value: 0 }
   const flow = { value: river ? 0.7 : 1 }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const start = performance.now()
+  const skyCube = sky?.isCubeTexture ? sky : null
   material.userData.campusWater = true
-  material.customProgramCacheKey = () => reflection ? 'campus-water-mirror' : 'campus-water-sheen'
+  material.customProgramCacheKey = () => 'campus-water-' + (reflection ? 'mirror-' : 'sheen-') + (skyCube ? 'cube' : 'analytic')
   material.onBeforeRender = renderer => {
     time.value = !reduced.matches && animateWater(renderer) ? (performance.now() - start) * 0.001 : 0
   }
   material.onBeforeCompile = shader => {
     shader.uniforms.waterTime = time
     shader.uniforms.waterFlow = flow
+    if (skyCube) shader.uniforms.waterSkyCube = {value:skyCube}
     sitePosition(shader)
     if (reflection) {
       shader.uniforms.waterMirror = reflection.sampler
@@ -92,6 +94,7 @@ export function waterSurface(material, { river = false, reflection = null } = {}
         `)
     }
     shader.fragmentShader = (reflection ? 'uniform sampler2D waterMirror; uniform float waterMirrorAmount; uniform vec3 waterMirrorSky; varying vec4 vMirror;\n' : '') +
+      (skyCube ? 'uniform samplerCube waterSkyCube;\n' : '') +
       'uniform float waterTime, waterFlow; varying vec3 vSite;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p = vSite.xz * waterFlow;
@@ -110,6 +113,11 @@ export function waterSurface(material, { river = false, reflection = null } = {}
         float grazing = 1.-clamp(dot(v,wN),0.,1.);
         float skyMask = smoothstep(.08,.72,reflected.y);
         vec3 reflectedSky = mix(vec3(.069,.103,.096),vec3(.27,.37,.46),skyMask);
+        ${skyCube ? `
+          // Static Three cubemaps have inverted world x, like the visible sky.
+          vec3 cloud = textureCube(waterSkyCube,reflected*vec3(-1.,1.,1.)).rgb;
+          reflectedSky = mix(reflectedSky,cloud*vec3(.43,.47,.53),.58*smoothstep(-.025,.24,reflected.y));
+        ` : ''}
         float lambertLuma = dot(outgoingLight,vec3(.2126,.7152,.0722));
         vec3 body = mix(outgoingLight,vec3(lambertLuma),.46)*vec3(.49,.49,.42);
         // The baked shoreline tone also moderates sky sheen at the bank.
@@ -141,43 +149,103 @@ export function waterSurface(material, { river = false, reflection = null } = {}
   return material
 }
 
-// Project grain in world coordinates so it stays fixed when the camera moves.
+// Pack weather, grit, and two masonry masks into one small repeatable texture.
+function surfaceAtlas() {
+  const size = 128
+  const data = new Uint8Array(size * size * 4)
+  const hash = (x, y, salt = 0) => {
+    let seed = Math.imul(x + 349 + salt, 1597334677) ^ Math.imul(y + 599, 3812015801)
+    seed = Math.imul(seed ^ (seed >>> 16), 2246822519)
+    return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296
+  }
+  const smooth = t => t * t * (3 - 2 * t)
+  const mix = (a, b, t) => a + (b - a) * t
+  const cloud = (x, y, frequency) => {
+    const u = x / size * frequency, v = y / size * frequency
+    const ix = Math.floor(u), iy = Math.floor(v), mask = frequency - 1
+    const tx = smooth(u - ix), ty = smooth(v - iy)
+    const corner = (dx, dy) => hash((ix + dx) & mask, (iy + dy) & mask, frequency)
+    return mix(mix(corner(0,0), corner(1,0), tx), mix(corner(0,1), corner(1,1), tx), ty)
+  }
+  for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i += 4) {
+    const v = (y + .5) / 16
+    const row = Math.floor(v)
+    const u = (x + .5) / 16 + .5 * (row & 1)
+    const col = Math.floor(u)
+    const tx = u - col, ty = v - row
+    const edge = Math.min(Math.min(tx, 1 - tx) * 1.65, Math.min(ty, 1 - ty))
+    const mortar = 1 - smooth(T.MathUtils.clamp((edge - .04) / .075, 0, 1))
+    data[i] = 255 * hash(x, y)
+    data[i+1] = 255 * (.54 * cloud(x,y,4) + .31 * cloud(x,y,8) + .15 * cloud(x,y,32))
+    data[i+2] = 255 * mortar
+    data[i+3] = 255 * hash(col & 7, row, 211)
+  }
+  // RGBA 128² fits the same base byte count as the former 256² red texture.
+  const map = new T.DataTexture(data, size, size, T.RGBAFormat)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.magFilter = T.LinearFilter
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.generateMipmaps = map.needsUpdate = true
+  return map
+}
+
 export function surfaces(scene) {
-  const data = new Uint8Array(256*256)
-  for (let i=0;i<data.length;i++) data[i] = 128 + 127*Math.sin(i*i*17.17)
-  const noise = new T.DataTexture(data,256,256,T.RedFormat)
-  noise.wrapS = noise.wrapT = T.RepeatWrapping
-  noise.magFilter = T.LinearFilter
-  noise.minFilter = T.LinearMipMapLinearFilter
-  noise.generateMipmaps = noise.needsUpdate = true
+  const atlas = surfaceAtlas()
   const assigned = new Set()
   scene.traverse(obj => {
     const mat = obj.material
     if (!mat?.isMeshLambertMaterial || mat.map || mat.transparent || mat.userData.campusWater || assigned.has(mat)) return
     assigned.add(mat)
+    mat.customProgramCacheKey = () => 'campus-surfaces-v4'
     mat.onBeforeCompile = shader => {
-      shader.uniforms.grain = {value:noise}
+      shader.uniforms.grain = {value:atlas}
       sitePosition(shader)
       shader.fragmentShader = 'uniform sampler2D grain; varying vec3 vSite;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
-        vec2 uvSite = vSite.xz + vec2(.61,.87)*vSite.y;
-        float fine = texture2D(grain,uvSite*.042).r-.5;
-        float wide = texture2D(grain,uvSite*.001).r-.5;
         vec3 base = diffuseColor.rgb;
-        bool grass = base.g > base.r*1.24 && base.g > base.b*1.35;
-        if(grass) outgoingLight *= vec3(.72,.78,.69) * (1.+wide*.38+fine*.32);
-        else outgoingLight *= 1.+wide*.07+fine*.18;
-        // Darken lower vertical walls and recessed undersides without another shadow map.
         float up = dot(normal,viewMatrix[1].xyz);
+        bool grass = base.g > base.r*1.24 && base.g > base.b*1.35;
+        bool brick = abs(up)<.46 && base.r>.13 && base.r>base.g*1.48 && base.g>base.b*1.26;
+        bool concrete = !grass && base.g>.13 && base.g>base.r*.57 && base.b>base.r*.43;
+        vec2 planar = vSite.xz + vec2(.48,.76)*vSite.y;
+        vec2 detailUV = planar*.115;
+        if (brick) {
+          float nx = dot(normal,viewMatrix[0].xyz), nz = dot(normal,viewMatrix[2].xyz);
+          // 8 x 8 course atlas: 27 cm across, 8.3 cm tall, half-width offset.
+          detailUV = vec2(abs(nz)>abs(nx) ? vSite.x : vSite.z, vSite.y) / vec2(2.16,.664);
+        }
+        vec4 detail = texture2D(grain,detailUV);
+        float wide = texture2D(grain,planar*.0077).g-.5;
+        float grit = detail.r-.5;
+        float lum = dot(outgoingLight,vec3(.2126,.7152,.0722));
+        if(grass) {
+          outgoingLight *= vec3(.72,.78,.69)*(1.+wide*.36+grit*.29);
+        } else if(brick) {
+          vec3 clay = mix(outgoingLight,vec3(lum)*vec3(1.09,.98,.91),.30);
+          clay *= 1.+wide*.30+(detail.a-.5)*.17+grit*.12;
+          vec3 joint = vec3(lum)*vec3(1.045,1.,.93);
+          outgoingLight = mix(clay,joint,detail.b*.4);
+        } else if(concrete) {
+          float top = smoothstep(.26,.97,up);
+          // Sun-baked slabs get longer wavelength patches, vertical trim stays cleaner.
+          float stain = smoothstep(-.08,.24,wide);
+          vec3 slab = mix(outgoingLight,vec3(lum)*vec3(1.033,1.,.947),.12+.30*top);
+          outgoingLight = slab*(1.-stain*(.05+.14*top)+wide*.18+grit*.16);
+        } else {
+          outgoingLight *= 1.+wide*.15+grit*.16;
+        }
         float foot = (1.-smoothstep(-.25,2.9,vSite.y))*(1.-smoothstep(.08,.73,abs(up)));
         float soffit = smoothstep(.12,.82,-up);
         outgoingLight *= 1.-.19*foot-.09*soffit;
         if(base.b>base.r*1.4 && base.b>base.g && abs(up)<.2) {
           vec3 n = inverseTransformDirection(normal,viewMatrix);
-          vec3 ray = reflect(normalize(vSite-cameraPosition),n);
-          float sky = smoothstep(-.12,.2,ray.y+.05*wide);
-          outgoingLight = mix(outgoingLight, mix(vec3(.03,.065,.06),vec3(.46,.63,.73),sky),.29);
+          vec3 eye = normalize(cameraPosition-vSite);
+          vec3 ray = reflect(-eye,n);
+          float sky = smoothstep(-.11,.27,ray.y+.035*wide);
+          float grazing = 1.-clamp(dot(eye,n),0.,1.);
+          vec3 reflectedSky = mix(vec3(.019,.036,.042),vec3(.26,.36,.41),sky);
+          outgoingLight = mix(outgoingLight*vec3(.72,.77,.83),reflectedSky,.09+.22*grazing*grazing);
         }
-        outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight,vec3(.21,.72,.07))),.14);
+        outgoingLight = mix(outgoingLight,vec3(dot(outgoingLight,vec3(.2126,.7152,.0722))),.10);
         #include <opaque_fragment>
       `)
     }

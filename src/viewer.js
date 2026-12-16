@@ -1,4 +1,5 @@
 import { surfaces } from './daylight.js'
+import { createCampusSky, CAMPUS_HAZE } from './campus-sky.js'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildCentral } from './central.js'
@@ -16,16 +17,25 @@ const { clamp, degToRad, radToDeg, lerp } = T.MathUtils
 
 export function viewer(canvas, plan, onRender, onStop, initialView = views.overview) {
   const scene = new T.Scene()
-  scene.background = new T.Color(0xdce8ee)
-  scene.fog = new T.Fog(0xdce8ee, 660, 2050)
+  scene.background = createCampusSky()
+  scene.fog = new T.Fog(CAMPUS_HAZE, 660, 2050)
   const camera = new T.PerspectiveCamera(40, 1, 2, 5300)
-  const renderer = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'})
+  const display = {antialias:true, powerPreference:'high-performance'}
+  // The world has an opaque sky. Preserve per-sample alpha on foliage but
+  // don't let the browser un-premultiply the main framebuffer into pale specks.
+  const context=canvas.getContext('webgl2',{...display,alpha:false})
+  const renderer = new T.WebGLRenderer({canvas,context:context ?? undefined,...display})
+  // A neutral filmic shoulder keeps white concrete and yellow surfaces from
+  // clipping without grading the whole scene in a separate full-screen pass.
+  renderer.outputColorSpace=T.SRGBColorSpace
+  renderer.toneMapping=T.NeutralToneMapping
+  renderer.toneMappingExposure=1.08
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
 
-  const sun = new T.DirectionalLight(0xfff2d9, 3.65)
+  const sun = new T.DirectionalLight(0xfff3de, 3.10)
   sun.target.position.set(807, 0, 1000)
   sun.position.set(-920, 1280, -380)
   sun.castShadow = true
@@ -41,7 +51,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   sun.shadow.normalBias = 0.48
   sun.shadow.bias = -0.00007
   sun.shadow.radius = 2
-  scene.add(new T.HemisphereLight(0xd9ebff, 0xdeebfc, 1.19), sun, sun.target)
+  scene.add(new T.HemisphereLight(0xe1ebfa, 0xcac1b0, 1.03), sun, sun.target)
   const grass = buildGrounds(scene)
   buildCentral(scene)
   buildDistricts(scene)
@@ -172,7 +182,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
       adaptRoam(now)
       chooseVegetation(camera,true,ratioScale<.77)
       useShadows(pos[0],pos[1])
-      scene.fog.near = 48
+      scene.fog.near = 75
       scene.fog.far = 1045
       updateCampusReflection(renderer,scene,camera,now,undefined,{quality:ratioScale,roaming:true})
       renderer.render(scene, camera)
@@ -212,8 +222,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
       controls.update()
     }
     const d = controls.getDistance()
-    scene.fog.near = 0.55 * d + 45
-    scene.fog.far = d + 1040
+    scene.fog.near = .68 * d + 50
+    scene.fog.far = d + 1220
     chooseVegetation(camera,false,false)
     const nearWater=updateCampusReflection(renderer,scene,camera,now,invalidate)
     renderer.render(scene, camera)

@@ -89,7 +89,7 @@ function surroundings(scene) {
   const banks = [...shore, ...shore.map(p => new T.Vector2(p.x - 175, p.y - 218)).reverse()]
   const water = new T.ShapeGeometry(new T.Shape(banks)).rotateX(pi / 2)
   const river = new T.Mesh(water, waterSurface(
-    new T.MeshLambertMaterial({color:0x5dacc2,side:T.DoubleSide}),{river:true},
+    new T.MeshLambertMaterial({color:0x5dacc2,side:T.DoubleSide}),{river:true,sky:scene.background},
   ))
   river.position.y = 0.25
   scene.add(river)

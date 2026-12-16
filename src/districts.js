@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildPool } from './pool.js'
+import { createRoofFinishes, roofFittings } from './roof-details.js'
 
 const brick = 0xc67555, rust = 0xb66247
 const white = 0xf5f2e6, cream = 0xf0dcc1, roof = 0xeadcc7, concrete = 0xb3b5ae
@@ -20,6 +21,7 @@ export function buildDistricts(scene) {
   const walls = new THREE.MeshLambertMaterial({vertexColors: true})
   const frame = new THREE.Matrix4()
   const boxes = [], shells = []
+  const finishes = createRoofFinishes(scene)
 
   function place(x, z, angle=0) {
     frame.makeRotationY(-angle).setPosition(x,0,z)
@@ -46,6 +48,7 @@ export function buildDistricts(scene) {
       m.castShadow = m.receiveShadow = true
       scene.add(m)
     }
+    finishes.flush(name)
     boxes.length = shells.length = 0
     frame.identity()
   }
@@ -340,7 +343,7 @@ export function buildDistricts(scene) {
   flush('Swimming pools')
 
   // The residence halls have a gap between parallel wings and two stair cores.
-  function hall(x,z,length,angle,color=0xe0b472,levels=7) {
+  function hall(x,z,length,angle,color=0xe0b472,levels=7,roofVariant=-1) {
     place(x,z,angle)
     const h = 3.25*levels+1
     const half = length/2
@@ -349,11 +352,15 @@ export function buildDistricts(scene) {
       box(0,sign*9,length,10,0,h,color)
       box(0,sign*9,length-1,9,h,.28,roof)
       box(0,sign*13.8,length,.58,h,.58,white)
+      if (roofVariant>=0) {
+        finishes.deck(frame,0,sign*9,h+.28,length-1,9,roofVariant+sign*.35)
+        roofFittings(box,length,sign,h+.28,roofVariant)
+      }
       facade([half*sign,wall],[-half*sign,wall],h,levels,
         {fin:cream,band:color,spacing:4.3,inset:1.1})
       box(0,sign*4,length-2,.28,.4,h-1.65,shadow)
       for(let j=0;j<levels;j++) box(0,sign*3.85,length-1,.69,j*3.25,.81,cream)
-      for(let j=-1;j<=1;j++) box(j*length*.28,sign*9,.61,.61,h+.28,.8,concrete)
+      if (roofVariant<0) for(let j=-1;j<=1;j++) box(j*length*.28,sign*9,.61,.61,h+.28,.8,concrete)
       const core = sign*(half-9)
       box(core,0,6.9,8.5,0,h+.33,cream)
       box(core,0,7.8,9,h+.33,1.45,concrete)
@@ -361,8 +368,9 @@ export function buildDistricts(scene) {
     }
   }
   // Mingde
-  for(const [x,z] of [[824,1219],[763,1261],[828,1280],[834,1341],[773,1348],
-    [840,1397],[777,1402],[845,1454],[781,1458]]) hall(x,z,50,-.085)
+  const mingdeHalls=[[824,1219],[763,1261],[828,1280],[834,1341],[773,1348],
+    [840,1397],[777,1402],[845,1454],[781,1458]]
+  mingdeHalls.forEach(([x,z],i)=>hall(x,z,50,-.085,undefined,7,i))
   place(695,1294,-.07)
   block([[0,0],[40,0],[40,13],[21,13],[21,30],[40,30],[40,43],[0,43]],14,3,{fin:white})
   place(638,1357,-.76)
@@ -388,7 +396,7 @@ export function buildDistricts(scene) {
       block(rectangle(j*22-6,-14,12,28),21,6,{color:brick,fin:white,inset:1.1})
     }
   }
-  for(let i=-1;i<=1;i++) hall(559+i*18.5,1572+i*19,138,-.755,0xe1b675,8)
+  for(let i=-1;i<=1;i++) hall(559+i*18.5,1572+i*19,138,-.755,0xe1b675,8,i+9)
   flush('Gezhi')
 
   // Shensi and Zhishan
