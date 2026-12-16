@@ -14,11 +14,12 @@ const profile = [
   [.545,.306,-.281,.25], [.62,.349,-.312,.306], [.703,.366,-.324,.337],
   [.785,.367,-.325,.351], [.866,.354,-.311,.344], [.947,.331,-.289,.318],
   [1.027,.302,-.263,.274], [1.105,.267,-.235,.221], [1.175,.239,-.215,.173],
-  [1.217,.215,-.202,.143], [1.257,.193,-.186,.132], [1.294,.181,-.170,.136],
-  [1.323,.177,-.158,.152], [1.350,.178,-.150,.174], [1.377,.179,-.145,.195],
-  [1.395,.177,-.139,.203], [1.419,.173,-.131,.195], [1.448,.165,-.119,.179],
-  [1.472,.153,-.105,.163], [1.498,.136,-.085,.144], [1.522,.112,-.060,.122],
-  [1.542,.086,-.035,.100], [1.555,.052,-.012,.077], [1.562,.001,.027,.029],
+  [1.217,.217,-.204,.143], [1.257,.199,-.194,.133], [1.294,.194,-.183,.137],
+  [1.323,.196,-.174,.152], [1.350,.201,-.167,.174], [1.377,.203,-.164,.195],
+  [1.395,.201,-.162,.203], [1.419,.199,-.156,.198], [1.448,.193,-.148,.190],
+  [1.472,.185,-.137,.181], [1.498,.173,-.121,.167], [1.524,.152,-.101,.150],
+  [1.548,.125,-.075,.131], [1.570,.095,-.051,.108], [1.587,.055,-.023,.081],
+  [1.597,.001,.022,.025],
 ]
 
 // Concentrate the lip projection near the front instead of pushing the
@@ -29,22 +30,38 @@ function shellDepth(back,front,cos,y) {
   return lerp(back,front-muzzle,(1+cos)*.5)+muzzle*Math.max(0,cos)**3.4
 }
 
+const mouthHeight=1.394, mouthSpread=.83
+const mouthWidth=open=>.68+.28*smoothstep(open,.08,.86)
+function mouthBoundary(u,open,lower) {
+  const w=u/mouthWidth(open)
+  if(Math.abs(w)>=1) return mouthHeight
+  const arc=(1-w*w)**.432, middle=arc*(.63+.37*arc)
+  return mouthHeight+(lower ? -.015-.173*open : -.010+.031*open)*middle
+}
+
+function jawDepth(u,y,open) {
+  if (Math.abs(u)>=mouthWidth(open) || !open) return 0
+  const chin=y-mouthBoundary(u,open,true), axis=u/mouthWidth(open)
+  return .039*open*(1-axis*axis)*Math.exp(-(((chin+.022)/.042)**2))*(
+    1-smoothstep(chin,0,.035))
+}
+
 // Body and head share a continuous surface. Splitting it at the lip row
 // lets the upper and lower cheeks meet a recessed cavity at the same edge.
 function frogBody(sharedSkin) {
-  const sections = 48
+  const sections = 52
   const torsoOnly = !!sharedSkin
   const upper = torsoOnly
     ? [1.16,1.159,1.151,1.135,1.117,1.075,1.02,.97,.92,.87,.82,.77,.72,.67,
       .62,.57,.53,.49,.465,.445,.431,.425]
-    : [1.562,1.56,1.555,1.546,1.533,1.518,1.502,1.485,1.466,1.446,1.426,1.394]
+    : [1.597,1.594,1.587,1.576,1.562,1.545,1.527,1.51,1.490,1.469,1.448,1.428,1.409,1.394]
   const lower = torsoOnly ? [] : [1.394,1.364,1.334,1.30,1.27,1.24,1.21,1.18,1.145,1.11,
     1.068,1.024,.978,.93,.88,.83,.78,.73,.68,.63,.58,.535,.49,.461,.442,.431,.425]
   const strip = sections + 1
   const skinSize = strip * (upper.length + lower.length)
   // Six concave cross-sections, including both edges but not the outer skin.
   const cavityRows = [0,.085,.22,.49,.7,.86,.965,1]
-  const aperture = 9
+  const aperture = 12
   const width = 2*aperture+1
   const count = skinSize + (torsoOnly ? 0 : cavityRows.length*width)
   const pos = new Float32Array(count*3)
@@ -52,16 +69,16 @@ function frogBody(sharedSkin) {
   const uv = new Float32Array(count*2)
   const indices = []
   const topEdge = strip*(upper.length-1), bottomEdge = strip*upper.length
-  const lip = 1.394
+  const lip = mouthHeight
   const forward = sections/2
   const edgeOf = i => (i-forward)/aperture
   const spare = .927
-  const tongue = new T.Color(0xac4c4c)
-  const inner = new T.Color(0x240f11)
-  const border = new T.Color(0xa66235)
+  const tongue = new T.Color(0x885352)
+  const inner = new T.Color(0x200d10)
+  const border = new T.Color(0x814c32)
   const base = new T.Color(0xedcca4), light = new T.Color(0xfffee9), tint = new T.Color()
   const angles=Array.from({length:strip},(_,i) => {
-    const u=edgeOf(i), w=Math.abs(u), limit=.83
+    const u=edgeOf(i), w=Math.abs(u), limit=mouthSpread
     return Math.sign(u)*(w<=1 ? limit*w : lerp(limit,Math.PI,(w-1)/(forward/aperture-1)))
   })
   const sin = angles.map(Math.sin), cos = angles.map(Math.cos)
@@ -70,17 +87,14 @@ function frogBody(sharedSkin) {
     [1.151,.153,-.164,.065], [1.16,.001,-.072,-.070],
   ]) : profile
   const upperFractions = upper.map(y=>smoothstep(y,lip,1.45))
-  const lowerFractions = lower.map(y=>smoothstep(y,1.15,lip))
+  const lowerFractions = lower.map(y=>smoothstep(y,1.08,lip))
   const surface = new T.Vector3(), profileAt = new T.Vector3()
   function boundary(i, open, side) {
-    const u=edgeOf(i)
-    if (Math.abs(u)>=1) return lip
-    const arc=Math.sqrt(1-u*u), middle=arc*(.64+.36*arc)
-    return lip + (side ? -.015-.144*open : -.010+.025*open)*middle
+    return mouthBoundary(edgeOf(i),open,side)
   }
-  function pointAt(i,y, pitch, out=surface) {
+  function pointAt(i,y,pitch,out=surface,open=0) {
     sampleProfile(sample,y,profileAt)
-    out.set(profileAt.x*sin[i],y,shellDepth(profileAt.y,profileAt.z,cos[i],y))
+    out.set(profileAt.x*sin[i],y,shellDepth(profileAt.y,profileAt.z,cos[i],y)+jawDepth(edgeOf(i),y,open))
     if (pitch) bendHead(out,pitch)
     return out
   }
@@ -109,8 +123,9 @@ function frogBody(sharedSkin) {
       uv[2*k+1]=.5
       tint.copy(inner)
       // Soft glint from the curved tongue stays inside the lower jaw.
-      tint.lerp(tongue,.65*Math.exp(-((w-.80)**2/.014+u*u*3.8)))
-      tint.lerp(border, .88*Math.exp(-Math.min(w,1-w)*16))
+      const bowl=(w-.85+.15*u*u)
+      tint.lerp(tongue,.72*Math.exp(-(bowl*bowl/.008+u*u*1.65)))
+      tint.lerp(border, .67*Math.exp(-Math.min(w,1-w)*16))
       tint.toArray(color,3*k)
       if (i<width-1 && r<cavityRows.length-1) quad(k,k+width,k+width+1,k+1)
     }
@@ -130,12 +145,13 @@ function frogBody(sharedSkin) {
     }
     for (let r=0;r<lower.length;r++) for (let i=0;i<=sections;i++) {
       const y=lower[r]+(boundary(i,amount,true)-lip)*lowerFractions[r]
-      pointAt(i,y,pitch).toArray(pos,(bottomEdge+r*strip+i)*3)
+      pointAt(i,y,pitch,surface,amount).toArray(pos,(bottomEdge+r*strip+i)*3)
     }
     if (!torsoOnly) for (let i=0;i<width;i++) {
-      const column=forward-aperture+i, u=edgeOf(column), middle=Math.sqrt(1-u*u)
+      const column=forward-aperture+i, u=edgeOf(column)
+      const mouthU=u/mouthWidth(amount), middle=Math.sqrt(Math.max(0,1-mouthU*mouthU))
       pointAt(column,boundary(column,amount,false),0,topPoint)
-      pointAt(column,boundary(column,amount,true),0,bottomPoint)
+      pointAt(column,boundary(column,amount,true),0,bottomPoint,amount)
       for (let r=0;r<cavityRows.length;r++) {
         const t=cavityRows[r]
         surface.lerpVectors(topPoint,bottomPoint,t)
@@ -155,7 +171,7 @@ function frogBody(sharedSkin) {
     }
     // The coincident upper/lower cheek edges are one smooth surface outside
     // the aperture; cavity intentionally retains a different rim normal.
-    if (!torsoOnly) for (let i=0;i<=sections;i++) if (Math.abs(edgeOf(i))>=1) {
+    if (!torsoOnly) for (let i=0;i<=sections;i++) if (Math.abs(edgeOf(i))>=mouthWidth(amount)) {
       seam.fromBufferAttribute(n,topEdge+i)
       seam.add(surface.fromBufferAttribute(n,bottomEdge+i)).normalize()
       n.setXYZ(topEdge+i,seam.x,seam.y,seam.z)
@@ -232,7 +248,7 @@ function faceDepth(x,y) {
   return shellDepth(back,front,Math.sqrt(Math.max(0,1-(x/r)**2)),y)
 }
 
-const eyeX=.089, eyeY=1.458
+const eyeX=.099, eyeY=1.471
 function eyeLens(s) {
   const cx=s*eyeX, z0=faceDepth(cx,eyeY)
   const sections=24, rows=[.001,.36,.55,.59,.68,.81,.94,1]
@@ -246,7 +262,7 @@ function eyeLens(s) {
     for(let i=0;i<=sections;i++) {
       // Inward winding for the outside-to-inside rows of PlaneGeometry.
       const phase=-2*Math.PI*i/sections
-      const x=cx+Math.cos(phase)*r*.035, y=eyeY+Math.sin(phase)*r*.042
+      const x=cx+Math.cos(phase)*r*.043, y=eyeY+Math.sin(phase)*r*.052
       const z=faceDepth(x,y)+.0017+.010*(1-r*r)
       const k=row*(sections+1)+i
       p.setXYZ(k,x-cx,y-eyeY,z-z0)
@@ -264,10 +280,24 @@ function eyeLens(s) {
 function eyelid(s) {
   const points=[]
   for (let i=-4;i<=4;i++) {
-    const x=eyeX*s+.0085*i, y=eyeY+.006-.001*i*i
+    const x=eyeX*s+.00975*i, y=eyeY+.009-.00124*i*i
     points.push(new T.Vector3(x,y,faceDepth(x,y)+.003))
   }
-  return solid(new T.TubeGeometry(new T.CatmullRomCurve3(points),12,.006,6),0x382313)
+  const curve=new T.CatmullRomCurve3(points)
+  const rings=18, sides=6
+  const geo=new T.TubeGeometry(curve,rings,.0065,sides)
+  const p=geo.attributes.position, offset=new T.Vector3()
+  for (let i=0;i<=rings;i++) {
+    const t=i/rings, at=curve.getPointAt(t)
+    const width=.09+.91*Math.sin(t*Math.PI)**.64
+    for (let j=0;j<=sides;j++) {
+      const k=i*(sides+1)+j
+      offset.fromBufferAttribute(p,k).sub(at).multiplyScalar(width).add(at)
+      p.setXYZ(k,offset.x,offset.y,offset.z)
+    }
+  }
+  geo.computeVertexNormals()
+  return solid(geo,0x382313)
 }
 
 // A swept, rounded digit blended into the palm. Taper only the last two
@@ -431,6 +461,85 @@ function swimKey(track,t,joint,end,s) {
   return value(7)
 }
 
+// The enamel is two light, rounded arcs inside the moving oral cavity.
+// Each visible crown is connected to the row at its root, not a free block.
+function dentition(body,skin) {
+  const strips=[
+    {lower:false,steps:46,half:.79,arch:4.5},
+    {lower:true,steps:20,half:.37,arch:1},
+  ]
+  const rows=[0,.19,.48,.70,.87,1]
+  const g=new T.BufferGeometry()
+  const positions=[], colors=[], index=[]
+  const ivory=new T.Color(), ivar=new T.Color(), tmp=new T.Vector3()
+  for (const strip of strips) {
+    const {lower,steps}=strip
+    strip.start=positions.length/3
+    for (let r=0;r<rows.length;r++) for(let i=0;i<=steps;i++) {
+      const k=strip.start+r*(steps+1)+i, u=2*i/steps-1, w=rows[r]
+      const warmth=smoothstep(Math.abs(u),.56,1)
+      ivory.setHex(lower ? 0xf7e6c8 : 0xffefd5)
+        .lerp(ivar.setHex(lower ? 0x9b6959 : 0xba8e74),.32*warmth+.58*smoothstep(w,.67,1))
+        .toArray(colors,3*k)
+      positions.push(0,0,0)
+      if (i<steps && r<rows.length-1) {
+        const l=k+steps+1
+        if(lower) index.push(k,k+1,l,k+1,l+1,l)
+        else index.push(k,l,k+1,k+1,l,l+1)
+      }
+    }
+  }
+  g.setIndex(index)
+  const p=new T.Float32BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage)
+  g.setAttribute('position',p)
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const mesh=new T.Mesh(g,skin)
+  mesh.name='laughTeeth'
+  mesh.frustumCulled=false
+  body.add(mesh)
+  let cachedOpening=-1,cachedPitch=0
+  function update(open,pitch) {
+    mesh.visible=open>.32
+    if (!mesh.visible || (open===cachedOpening && pitch===cachedPitch)) return
+    cachedOpening=open
+    cachedPitch=pitch
+    const bending=smoothstep(pitch,.025,.19)
+    for (const {lower,steps,half,arch,start} of strips) {
+      const width=half+(lower ? .21*bending : .033*bending)
+      for (let i=0;i<=steps;i++) {
+        const u=2*i/steps-1, u2=u*u
+        const reveal=lower ? smoothstep(open,.66,.83)
+          : smoothstep(open,.31+.135*u2,.70+.11*u2)
+        const scallop=.66+.34*(.5+.5*Math.cos((lower ? u+1 : u)*arch*2*Math.PI))**.79
+        const extent=(1-smoothstep(Math.abs(u),.77,1))*(lower ? .0185 : .026)*scallop*reveal
+        const mouthU=u*width*mouthWidth(open)
+        const phi=mouthSpread*mouthU
+        const y=mouthBoundary(mouthU,open,lower)
+        sampleProfile(profile,y,tmp)
+        const lipX=tmp.x*Math.sin(phi)
+        const lipZ=shellDepth(tmp.y,tmp.z,Math.cos(phi),y)+jawDepth(mouthU,y,open)
+        for(let j=0;j<rows.length;j++) {
+          const w=rows[j]
+          // The lip hides the crown root; the row follows the arch in depth.
+          // Lower crowns remain buried until the jaw actually opens.
+          const lift=lower ? extent*w-.006-.013*(1-reveal)
+            : .004-.006*bending-extent*w+.009*(1-reveal)
+          const setback=lower ? .013-.005*bending : .012-.004*bending
+          const z=lipZ-setback-(lower ? .023 : .030)*u2-.033*(1-reveal)
+            + (.005-.003*u2)*Math.sin(w*Math.PI)*reveal
+          tmp.set(lipX,y+lift,z)
+          bendHead(tmp,pitch)
+          p.setXYZ(start+j*(steps+1)+i,tmp.x,tmp.y,tmp.z)
+        }
+      }
+    }
+    g.computeVertexNormals()
+    p.needsUpdate=true
+  }
+  mesh.visible=false
+  return {mesh,update}
+}
+
 // +Z is forward; root is placed at ground level, coinciding with the bike
 // origin while riding. The caller owns yaw, translation and the stride clock.
 export function createFrog() {
@@ -453,29 +562,13 @@ export function createFrog() {
   root.add(body,torso)
   const face=new T.Group()
   body.add(face)
-  const teeth=parts(face,Array.from({length:9},(_,i) => {
-    const x=(i-4)*.017
-    const t=x/.115
-    const tooth=new T.BoxGeometry(2,2,2,2,2,2)
-    const p=tooth.attributes.position, n=tooth.attributes.normal
-    const full=new T.Vector3(), round=new T.Vector3()
-    for (let j=0;j<p.count;j++) {
-      full.fromBufferAttribute(p,j)
-      round.copy(full).clampScalar(-.48,.48)
-      const normal=full.sub(round).normalize()
-      n.setXYZ(j,normal.x,normal.y,normal.z)
-      round.addScaledVector(normal,.52)
-      p.setXYZ(j,round.x,round.y,round.z)
-    }
-    return solid(tooth.scale(.00815,.0098,.0082).rotateY(-t*.29)
-      .translate(x,1.389+.006*t*t,faceDepth(x,1.394)-.012),0xf9e5c5)
-  }))
-  teeth.name='laughTeeth'
+  const teeth=dentition(body,skin)
   const facePivot=new T.Vector3(0,pivotY,pivotZ), target=new T.Vector3()
   const wrist=new T.Quaternion(), rotation=new T.Euler()
   let lastOpen=0, lastHead=0
   const limbs = [-1,1].map(s => {
     const eye=parts(face,eyeLens(s))
+    eye.name=s<0 ? 'rightEye' : 'leftEye'
     eye.position.set(eyeX*s,eyeY,faceDepth(eyeX*s,eyeY))
     const lid = new T.Mesh(eyelid(s),skin)
     face.add(lid)
@@ -513,7 +606,7 @@ export function createFrog() {
       }
       face.rotation.x=head
       face.position.copy(facePivot).sub(target.copy(facePivot).applyQuaternion(face.quaternion))
-      teeth.visible=false
+      teeth.update(0,head)
     }
     for (const {arm,leg,eye,lid,hand,foot,open,s} of limbs) {
       arm.a.set(s*.144,1.145,-.016).applyMatrix4(body.matrix)
@@ -581,12 +674,12 @@ export function createFrog() {
     const actionHold=smoothstep(t,0,.31)*(1-smoothstep(t,2.84,FROG_LAUGH_DURATION))
     const restHold=airborne || bikePose ? 0 : (firstPerson ? .60 : .88)*(1-smoothstep(Math.abs(speed),.055,.84))
     const hold=lerp(restHold,1,actionHold)
-    const arch = smoothstep(t,.31,.58)*(1-smoothstep(t,1.48,1.78))
+    const arch = smoothstep(t,.41,.68)*(1-smoothstep(t,1.48,1.78))
     const regrip = smoothstep(t,1.13,1.38)*(1-smoothstep(t,1.42,1.70))
     const fold = smoothstep(t,1.50,1.97)*(1-smoothstep(t,2.18,2.60))
     const reprise = smoothstep(t,2.25,2.58)*(1-smoothstep(t,2.77,3.15))
     const breath = smoothstep(t,2.11,2.24)*(1-smoothstep(t,2.30,2.48))
-    const laugh = smoothstep(t,.29,.5)*(1-smoothstep(t,2.86,3.14))*(1-.58*breath)
+    const laugh = smoothstep(t,.31,.61)*(1-smoothstep(t,2.86,3.14))*(1-.58*breath)
     const windup = smoothstep(t,0,.24)*(1-smoothstep(t,.24,.42))
     const pulse = laugh*(.5-.5*Math.cos(t*16.4+.56*Math.sin(t*7)))
     const bend = .09*windup-.29*arch+.39*fold-.11*reprise+.062*pulse
@@ -602,10 +695,7 @@ export function createFrog() {
       }
       face.rotation.x=head
       face.position.copy(facePivot).sub(target.copy(facePivot).applyQuaternion(face.quaternion))
-      teeth.visible=opening>.14
-      // Tuck the rounded enamel under the moving lip throughout the opening.
-      teeth.position.y=-.007+.012*opening
-      teeth.position.z=-.007
+      teeth.update(opening,head)
     }
     // Pitch about the hips, not about the ground or the axle.
     body.rotation.set(bikePose ? .145 : .09*sprint+bend*(firstPerson ? .22 : 1), 0,
@@ -627,7 +717,8 @@ export function createFrog() {
       hand.geometry = bikePose ? grip : open
       hand.morphTargetInfluences[0]=hold*(1-.43*regrip)
       const blink=(1-smoothstep(Math.abs(time%4.3-3.6),.018,.112))
-      const squeeze=Math.max(blink,smoothstep(laugh,.08,.39))
+      const anticipation=smoothstep(t,.19,.35)*(1-smoothstep(t,.37,.64))
+      const squeeze=Math.max(blink,anticipation,smoothstep(laugh,.06,.39))
       lid.visible=squeeze>.79
       eye.visible=!lid.visible
       eye.scale.y=1-.87*squeeze
