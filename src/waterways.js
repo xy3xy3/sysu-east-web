@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { buildTunnel } from './tunnel.js'
 import { libraryTerrain } from './library-grade.js'
+import { waterSurface } from './daylight.js'
 
 const waterHeight = -2.8
 
@@ -17,17 +18,22 @@ function contour(d) {
   })
 }
 
-function plane(scene, shape, canvas, y) {
+function surfaceMap(canvas) {
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 4
+  return map
+}
+
+function plane(scene, shape, map, y, water = false) {
   const geometry = new T.ShapeGeometry(shape)
   const {position, uv} = geometry.attributes
   for (let i = 0; i < position.count; i++) {
     uv.setXY(i, position.getX(i) / 1564, 1 + position.getY(i) / 1989)
   }
   geometry.rotateX(-Math.PI / 2)
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
-  const surface = new T.Mesh(geometry, new T.MeshLambertMaterial({map}))
+  const material = new T.MeshLambertMaterial({map})
+  const surface = new T.Mesh(geometry, water ? waterSurface(material) : material)
   surface.position.y = y
   surface.receiveShadow = true
   scene.add(surface)
@@ -64,6 +70,19 @@ export function terrain(scene, canvas, {paths, waterMap}) {
     new T.Vector2(0, 0), new T.Vector2(1564, 0),
     new T.Vector2(1564, -1989), new T.Vector2(0, -1989),
   ])
+  // Blend the bank's green-brown into the painted water map once, without adding
+  // an overlay mesh or another texture lookup during rendering.
+  const bankTone = new Path2D(paths.join(' '))
+  bankTone.moveTo(809.8, 624)
+  bankTone.arc(798, 624, 11.8, 0, 2 * Math.PI)
+  const ink = waterMap.getContext('2d')
+  ink.save()
+  ink.strokeStyle = 'rgba(42, 56, 43, .55)'
+  ink.lineWidth = 8
+  ink.filter = 'blur(2.1px)'
+  ink.stroke(bankTone)
+  ink.restore()
+  const landTexture = surfaceMap(canvas), waterTexture = surfaceMap(waterMap)
   const island = new T.Shape()
   island.absarc(798, -624, 11.8, 0, 2 * Math.PI)
   paths.forEach((path, i) => {
@@ -71,14 +90,15 @@ export function terrain(scene, canvas, {paths, waterMap}) {
     land.holes.push(new T.Path(edge))
     const basin = new T.Shape(edge)
     if (i === 0) basin.holes.push(island)
-    plane(scene, basin, waterMap, waterHeight)
+    const surface = plane(scene, basin, waterTexture, waterHeight, true)
+    surface.name = i === 0 ? 'Campus lake and western canal' : 'Northern canal'
     wall(scene, edge)
   })
-  plane(scene, island, canvas, 0)
+  plane(scene, island, landTexture, 0)
   wall(scene, island.getPoints(24).slice(0, -1))
   buildTunnel(scene, land)
   const slopes = libraryTerrain(land, 1564, 1989)
-  const ground = plane(scene, land, canvas, 0)
+  const ground = plane(scene, land, landTexture, 0)
   ground.name = 'Campus grounds'
   const patch = new T.Mesh(slopes, ground.material)
   patch.name = 'Library approach and eastern hill'

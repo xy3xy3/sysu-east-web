@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { canopy } from './daylight.js'
+import { canopy, waterSurface } from './daylight.js'
+import { crownGeometry, groupVegetation } from './vegetation.js'
 import { tunnelClearance } from './tunnel.js'
 import { groundHeight, onTrail } from './library-grade.js'
 
@@ -27,7 +28,9 @@ function instances(scene, geometry, material, items, cast = true) {
     mesh.setMatrixAt(i, dummy.matrix)
     if (tint) mesh.setColorAt(i, color.set(tint))
   })
+  mesh.computeBoundingSphere()
   scene.add(mesh)
+  return mesh
 }
 
 // Satellite pixels (u,v) correspond to about (u / .404, (v - 32) / .404)
@@ -84,7 +87,9 @@ function surroundings(scene) {
 
   const banks = [...shore, ...shore.map(p => new T.Vector2(p.x - 175, p.y - 218)).reverse()]
   const water = new T.ShapeGeometry(new T.Shape(banks)).rotateX(pi / 2)
-  const river = new T.Mesh(water, new T.MeshLambertMaterial({color: 0x5dacc2, side: T.DoubleSide}))
+  const river = new T.Mesh(water, waterSurface(
+    new T.MeshLambertMaterial({color:0x5dacc2,side:T.DoubleSide}),{river:true},
+  ))
   river.position.y = 0.25
   scene.add(river)
 
@@ -264,10 +269,44 @@ export function landscape(scene, plan, isGrass, compact) {
       }
     }
   }
-  instances(scene, new T.CylinderGeometry(0.6, 1, 1, 5, 1, true), new T.MeshLambertMaterial({color: 0x73573f}), trunks)
-  instances(scene, new T.PlaneGeometry().rotateX(-pi / 2), contactShade(), shade, false)
-  const nearTrees = canopy(compact)
-  const farTrees = compact ? nearTrees : canopy(true)
-  instances(scene, nearTrees.geometry, nearTrees.material, foliage)
-  instances(scene, farTrees.geometry, farTrees.material, far)
+  // One tile, not the whole campus, is the unit of frustum culling.
+  const bark = new T.MeshLambertMaterial({color:0x74624d})
+  const trunk = new T.CylinderGeometry(.6,1,1,5,1,true)
+  for (const tile of groupVegetation(trunks,480)) instances(scene,trunk,bark,tile.items)
+  const grounds = new T.PlaneGeometry().rotateX(-pi/2)
+  const contact = contactShade()
+  for (const tile of groupVegetation(shade,640)) instances(scene,grounds,contact,tile.items,false)
+
+  const tree = canopy(true)
+  const medium = crownGeometry(false)
+  const fine = compact ? null : crownGeometry(true)
+  const detailTiles = []
+  for (const tile of groupVegetation(foliage,160)) {
+    const distant = instances(scene,tree.geometry,tree.material,tile.items)
+    const middle = instances(scene,medium,tree.material,tile.items)
+    const finer = fine ? instances(scene,fine,tree.material,tile.items) : null
+    middle.visible = false
+    if (finer) finer.visible = false
+    detailTiles.push({distant,middle,finer,x:tile.x,z:tile.z})
+  }
+  // Keep the surrounding city skyline cheap; only nearby campus trees
+  // switch to the finer mesh. Position and plant placement never change.
+  for (const tile of groupVegetation(far,480)) instances(scene,tree.geometry,tree.material,tile.items,false)
+
+  return function detailAt(camera, roaming, lowQuality) {
+    for (const tile of detailTiles) {
+      const distance = Math.hypot(
+        Math.max(0,Math.abs(camera.position.x-tile.x)-80),
+        roaming ? 0 : camera.position.y*.75,
+        Math.max(0,Math.abs(camera.position.z-tile.z)-80),
+      )
+      const fineRange = (roaming ? 40 : 75) + (tile.finer?.visible ? 27 : 0)
+      const middleRange = (lowQuality ? 65 : compact ? 122 : 190) + (tile.middle.visible ? 27 : 0)
+      const useFine = !!tile.finer && !lowQuality && distance < fineRange
+      const useMiddle = !useFine && distance < middleRange
+      tile.distant.visible = !(useFine || useMiddle)
+      tile.middle.visible = useMiddle
+      if (tile.finer) tile.finer.visible = useFine
+    }
+  }
 }

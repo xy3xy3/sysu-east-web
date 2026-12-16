@@ -47,7 +47,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   buildEastGate(scene)
   buildSkybridge(scene)
   buildMonument(scene)
-  landscape(scene, plan, grass, compact)
+  const chooseVegetation = landscape(scene, plan, grass, compact)
   surfaces(scene)
 
   const controls = new OrbitControls(camera, canvas)
@@ -61,6 +61,50 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   const target = controls.target
   let animation, tourIndex, frameId, roaming, roamUI, orbitPose
   let lastRoamUI = -Infinity, pendingRoam
+  let recentFrame, averageFrame = 16.7, ratioScale = 1, checkQualityAt = 0
+  let shadowAnchor
+  const sunOffset = sun.position.clone().sub(sun.target.position)
+
+  function pixelRatio() {
+    const budget = software ? (orbitPose ? 480000 : 850000) : compact ? 1500000 : 2400000
+    return Math.min(devicePixelRatio, compact ? 1.35 : 1.6,
+      Math.sqrt(budget / (innerWidth * innerHeight))) * (orbitPose ? ratioScale : 1)
+  }
+
+  function adaptRoam(now) {
+    if (recentFrame != null) {
+      const dt = now-recentFrame
+      if (dt>4 && dt<500) averageFrame = lerp(averageFrame,dt,.07)
+    }
+    recentFrame=now
+    if (!software && now>=checkQualityAt) {
+      const next = clamp(ratioScale + (averageFrame>24 ? -.11 : averageFrame<18.2 ? .05 : 0),.59,1)
+      if (next!==ratioScale) {
+        ratioScale=next
+        renderer.setPixelRatio(pixelRatio())
+      }
+      checkQualityAt=now+(averageFrame>24 ? 900 : 2400)
+    }
+  }
+
+  // Orbit keeps its campus-wide shadows. In roaming, recenter the same
+  // cached map only after travelling a meaningful distance, not every frame.
+  function useShadows(x,z) {
+    const local = x!=null && !compact && ratioScale >= (shadowAnchor ? .70 : .83)
+    if (!local && !shadowAnchor || local && shadowAnchor &&
+        Math.hypot(x-shadowAnchor.x,z-shadowAnchor.z)<44) return
+    shadowAnchor=local ? {x,z} : null
+    const focus=local ? [x,0,z] : [807,0,1000]
+    sun.target.position.set(...focus)
+    sun.position.copy(sun.target.position).add(sunOffset)
+    const bounds=local ? 110 : 1160
+    const height=local ? 110 : 1030
+    Object.assign(sun.shadow.camera,{left:-bounds,right:bounds,top:height,bottom:-height})
+    sun.shadow.normalBias=local ? .065 : .48
+    sun.shadow.bias=local ? -.000012 : -.00007
+    sun.shadow.camera.updateProjectionMatrix()
+    renderer.shadowMap.needsUpdate=true
+  }
 
   function pose([x, z, distance, direction, elevation, height]) {
     const angle = degToRad(direction)
@@ -121,6 +165,9 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     frameId = null
     if (orbitPose) {
       const pos = roaming.render(camera, now, roamUI.readInput())
+      adaptRoam(now)
+      chooseVegetation(camera,true,ratioScale<.77)
+      useShadows(pos[0],pos[1])
       scene.fog.near = 48
       scene.fog.far = 1045
       renderer.render(scene, camera)
@@ -162,6 +209,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     const d = controls.getDistance()
     scene.fog.near = 0.55 * d + 45
     scene.fog.far = d + 1040
+    chooseVegetation(camera,false,false)
     renderer.render(scene, camera)
     onRender(camera, position())
   }
@@ -172,7 +220,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     camera.aspect = innerWidth / innerHeight
     camera.fov = orbitPose ? roamFov() : clamp(40 / camera.aspect, 40, 61)
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, compact ? 1.35 : 1.6, Math.sqrt((software ? 850000 : 2400000) / (innerWidth * innerHeight))))
+    renderer.setPixelRatio(pixelRatio())
     renderer.setSize(innerWidth, innerHeight, false)
     invalidate()
   }
@@ -193,6 +241,11 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     stop()
     orbitPose = {camera: camera.position.clone(), target: target.clone()}
     controls.enabled = false
+    ratioScale=1
+    recentFrame=undefined
+    averageFrame=16.7
+    checkQualityAt=performance.now()+1500
+    renderer.setPixelRatio(pixelRatio())
     camera.fov = roamFov()
     camera.near = 0.07
     camera.far = 1150
@@ -209,6 +262,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     camera.position.copy(orbitPose.camera)
     target.copy(orbitPose.target)
     orbitPose = null
+    useShadows()
+    renderer.setPixelRatio(pixelRatio())
     controls.enabled = true
     camera.near = 2
     camera.far = 5300
@@ -253,6 +308,10 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   controls.addEventListener('start', stop)
   controls.addEventListener('change', invalidate)
   window.addEventListener('resize', resize)
+  canvas.addEventListener('webglcontextrestored', () => {
+    renderer.shadowMap.needsUpdate = true
+    invalidate()
+  })
   // Offline capture sets the exact pose independently of the display clock.
   function drawFrame(view) {
     stop()
