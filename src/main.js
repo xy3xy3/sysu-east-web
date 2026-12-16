@@ -193,6 +193,8 @@ function bindControls() {
     onExit: campus.exitRoam,
     onView: campus.toggleRoamView,
     onBike: campus.toggleRide,
+    onLaugh: campus.roamLaugh,
+    onSummon: campus.roamSummon,
     onLook: campus.roamLook,
   }))
 }

@@ -112,3 +112,30 @@
   #roam-stick { width: 100px }
   #app.roaming #minimap { width: 92px }
 }
+
+#roam-extras {
+  position: absolute; top: calc(var(--edge) + 52px); right: var(--edge);
+  display: flex; gap: 3px; padding: 4px; pointer-events: auto;
+}
+#roam-extras button {
+  min-height: 38px; padding: 0 8px; gap: 5px; border-radius: 6px; color: var(--green);
+  font-size: 13px; font-weight: 600; touch-action: manipulation;
+}
+#roam-extras button:hover:not(:disabled) { background: #e6f1ec }
+#roam-extras button:disabled { opacity: .55; cursor: default }
+#roam-extras button[aria-pressed=true] { background: #e6f1ec }
+#roam-extras svg { width: 16px; height: 16px }
+#roam-extras kbd { font: 12px/1.5 system-ui; border: 1px solid #00694738; padding: 0 3px; border-radius: 3px }
+#roam-hud[data-first-person] #roam-extras { top: calc(var(--edge) + 120px) }
+#roam-toast {
+  position: absolute; bottom: calc(max(var(--edge),env(safe-area-inset-bottom)) + 70px);
+  left: 50%; transform: translateX(-50%); text-align:center; color: #fff;
+  background:#163d34e8; white-space:nowrap; padding:8px 11px; border-radius:6px; font-size:13px;
+}
+@media (any-pointer: coarse), (max-width: 700px) {
+  #roam-extras, #roam-hud[data-first-person] #roam-extras {
+    top: auto; bottom: calc(var(--reach) + 72px); right: max(20px,env(safe-area-inset-right));
+  }
+  #roam-extras kbd { display: none }
+  #roam-toast { bottom: auto; top: calc(max(var(--edge),env(safe-area-inset-top)) + 58px) }
+}

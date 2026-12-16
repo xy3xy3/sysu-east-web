@@ -1,9 +1,9 @@
 import './roam-ui.css'
-import { createElement, Footprints, Bike, Eye, X, ChevronsUp, ArrowUp, CirclePause } from 'lucide'
+import { createElement, Footprints, Bike, Eye, X, ChevronsUp, ArrowUp, CirclePause, Laugh } from 'lucide'
 
 // The viewer owns the pose and mode transitions. The HUD only reports intent:
 // trying to mount a bicycle, for example, is not proof that it succeeded.
-export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }) {
+export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLaugh, onSummon, onLook }) {
   const app = canvas.closest('#app')
   const abort = new AbortController()
   const listen = (node, name, handler, capture = false) =>
@@ -22,6 +22,11 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
       <button id="roam-bike"><span></span><kbd>F</kbd></button>
       <button id="roam-exit" aria-label="退出漫游"><span>退出</span><kbd>Esc</kbd></button>
     </div>
+    <div id="roam-extras" class="panel" aria-label="漫游动作">
+      <button id="roam-laugh" aria-label="捧腹大笑"><span>大笑</span><kbd>H</kbd></button>
+      <button id="roam-summon" aria-label="召唤小蓝车"><span>召车</span><kbd>B</kbd></button>
+    </div>
+    <div id="roam-toast" role="status" hidden></div>
     <div id="roam-stick" aria-label="移动摇杆" role="group"><div></div></div>
     <div class="roam-actions">
       <button id="roam-sprint">加速</button>
@@ -35,12 +40,25 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
   const get = name => hud.querySelector('#roam-' + name)
   const view = get('view'), bike = get('bike'), exit = get('exit')
   const speed = get('speed'), help = get('help')
+  const laugh=get('laugh'),summon=get('summon'),toast=get('toast')
+  let toastTimer
+  function announce(message) {
+    clearTimeout(toastTimer)
+    toast.textContent=message
+    toast.hidden=false
+    toastTimer=setTimeout(() => { toast.hidden=true },2300)
+  }
   const stick = get('stick'), sprint = get('sprint'), action = get('action')
   view.prepend(createElement(Eye))
   bike.prepend(createElement(Bike))
   exit.prepend(createElement(X))
   sprint.prepend(createElement(ChevronsUp))
-  for (const [button, run] of [[enter, onEnter], [exit, onExit], [view, onView], [bike, onBike]]) {
+  laugh.prepend(createElement(Laugh))
+  summon.prepend(createElement(Bike))
+  const callLaugh=() => { if (!laugh.disabled) onLaugh() }
+  const callSummon=() => { if (!summon.disabled) onSummon() }
+  for (const [button, run] of [[enter,onEnter],[exit,onExit],[view,onView],[bike,onBike],
+      [laugh,callLaugh],[summon,callSummon]]) {
     listen(button, 'click', e => {
       if (e.detail) button.blur() // Don't let a later Space repeat a mouse click.
       run()
@@ -49,12 +67,13 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
 
   let jump = false, look, stickId, stickX = 0, stickY = 0
   const held = new Map()
-  const shortcuts = { KeyV: onView, KeyF: () => { if (!bike.disabled) onBike() }, Escape: onExit }
+  const shortcuts = { KeyV: onView, KeyF: () => { if (!bike.disabled) onBike() },
+    KeyH:callLaugh, KeyB:callSummon, Escape:onExit }
   const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft',
     'ArrowDown', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space'])
   listen(window, 'keydown', e => {
     if (!state.active || e.isComposing || e.altKey || e.metaKey || e.ctrlKey ||
-        e.target.isContentEditable || e.target.matches?.('input, textarea, select') ||
+        e.target?.isContentEditable || e.target?.matches?.('input, textarea, select') ||
         app.querySelector('dialog[open]')) return
     if (shortcuts[e.code]) {
       e.preventDefault()
@@ -149,7 +168,7 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
     return input
   }
   function setState(next) {
-    const { active, firstPerson, riding, nearbyBike, mustStop } = state
+    const { active, firstPerson, riding, nearbyBike, mustStop, canEmote, laughing } = state
     Object.assign(state, next)
     if (active !== state.active) {
       reset()
@@ -157,7 +176,16 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
       app.classList.toggle('roaming', state.active)
       enter.setAttribute('aria-pressed', state.active)
     }
-    if (!state.active) return
+    if (!state.active) {
+      clearTimeout(toastTimer)
+      toast.hidden=true
+      return
+    }
+    if (!active || canEmote!==state.canEmote || laughing!==state.laughing) {
+      summon.disabled=!state.canEmote
+      laugh.disabled=!state.canEmote || state.laughing
+      laugh.setAttribute('aria-pressed',!!state.laughing)
+    }
     if (!active || firstPerson !== state.firstPerson) {
       hud.toggleAttribute('data-first-person',state.firstPerson)
       view.setAttribute('aria-pressed', state.firstPerson)
@@ -183,9 +211,10 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
   function dispose() {
     reset()
     abort.abort()
+    clearTimeout(toastTimer)
     app.classList.remove('roaming')
     enter.remove()
     hud.remove()
   }
-  return { setState, readInput, reset, dispose }
+  return { setState, readInput, reset, dispose, announce }
 }

@@ -10,6 +10,7 @@ import { buildEastGate } from './east-gate.js'
 import { buildSkybridge } from './skybridge.js'
 import { buildMonument } from './monument.js'
 import { groundHeight } from './library-grade.js'
+import { updateCampusReflection } from './water-reflection.js'
 
 const { clamp, degToRad, radToDeg, lerp } = T.MathUtils
 
@@ -62,7 +63,8 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   let animation, tourIndex, frameId, roaming, roamUI, orbitPose
   let lastRoamUI = -Infinity, pendingRoam
   let recentFrame, averageFrame = 16.7, ratioScale = 1, checkQualityAt = 0
-  let shadowAnchor
+  let shadowAnchor, waterIdleTimer
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
   const sunOffset = sun.position.clone().sub(sun.target.position)
 
   function pixelRatio() {
@@ -161,8 +163,10 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     transition(fit(tourStops[0]), 3400)
   }
 
-  function render(now) {
+  function render(now, allowIdle = true) {
     frameId = null
+    clearTimeout(waterIdleTimer)
+    waterIdleTimer = undefined
     if (orbitPose) {
       const pos = roaming.render(camera, now, roamUI.readInput())
       adaptRoam(now)
@@ -170,6 +174,7 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
       useShadows(pos[0],pos[1])
       scene.fog.near = 48
       scene.fog.far = 1045
+      updateCampusReflection(renderer,scene,camera,now,undefined,{quality:ratioScale,roaming:true})
       renderer.render(scene, camera)
       if (now - lastRoamUI >= 50) {
         lastRoamUI = now
@@ -210,8 +215,14 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     scene.fog.near = 0.55 * d + 45
     scene.fog.far = d + 1040
     chooseVegetation(camera,false,false)
+    const nearWater=updateCampusReflection(renderer,scene,camera,now,invalidate)
     renderer.render(scene, camera)
     onRender(camera, position())
+    if (allowIdle && nearWater && !compact && !reducedMotion.matches && !document.hidden && frameId == null) {
+      // Animate ripples on a parked desktop view without requesting another
+      // mirror render; the reflection reuses its cached reflection.
+      waterIdleTimer=setTimeout(invalidate,1000/12)
+    }
   }
   function invalidate() {
     if (frameId == null) frameId = requestAnimationFrame(render)
@@ -308,6 +319,10 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
   controls.addEventListener('start', stop)
   controls.addEventListener('change', invalidate)
   window.addEventListener('resize', resize)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearTimeout(waterIdleTimer)
+    else invalidate()
+  })
   canvas.addEventListener('webglcontextrestored', () => {
     renderer.shadowMap.needsUpdate = true
     invalidate()
@@ -317,10 +332,16 @@ export function viewer(canvas, plan, onRender, onStop, initialView = views.overv
     stop()
     pose(view)
     cancelAnimationFrame(frameId)
-    render(performance.now())
+    render(performance.now(), false)
   }
   return { fly, zoom, north, focus, tour, stop, invalidate, drawFrame,
     useRoamUI: ui => { roamUI = ui }, enterRoam, exitRoam, toggleRoamView, toggleRide,
+    roamLaugh: () => { if (orbitPose) { roaming.laugh(); roamUI.setState(roaming.status()) } },
+    roamSummon: () => {
+      if (!orbitPose) return
+      roamUI.announce(roaming.summon())
+      roamUI.setState(roaming.status())
+    },
     roamLook: (dx, dy) => { if (orbitPose) roaming.turn(dx, dy) },
   }
 }

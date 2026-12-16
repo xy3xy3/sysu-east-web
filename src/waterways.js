@@ -2,6 +2,7 @@ import * as T from 'three'
 import { buildTunnel } from './tunnel.js'
 import { libraryTerrain } from './library-grade.js'
 import { waterSurface } from './daylight.js'
+import { campusReflection, trackWater } from './water-reflection.js'
 
 const waterHeight = -2.8
 
@@ -25,7 +26,7 @@ function surfaceMap(canvas) {
   return map
 }
 
-function plane(scene, shape, map, y, water = false) {
+function plane(scene, shape, map, y, reflection = null) {
   const geometry = new T.ShapeGeometry(shape)
   const {position, uv} = geometry.attributes
   for (let i = 0; i < position.count; i++) {
@@ -33,7 +34,7 @@ function plane(scene, shape, map, y, water = false) {
   }
   geometry.rotateX(-Math.PI / 2)
   const material = new T.MeshLambertMaterial({map})
-  const surface = new T.Mesh(geometry, water ? waterSurface(material) : material)
+  const surface = new T.Mesh(geometry, reflection ? waterSurface(material, { reflection }) : material)
   surface.position.y = y
   surface.receiveShadow = true
   scene.add(surface)
@@ -83,6 +84,7 @@ export function terrain(scene, canvas, {paths, waterMap}) {
   ink.stroke(bankTone)
   ink.restore()
   const landTexture = surfaceMap(canvas), waterTexture = surfaceMap(waterMap)
+  const reflection = campusReflection(scene, waterHeight)
   const island = new T.Shape()
   island.absarc(798, -624, 11.8, 0, 2 * Math.PI)
   paths.forEach((path, i) => {
@@ -90,8 +92,9 @@ export function terrain(scene, canvas, {paths, waterMap}) {
     land.holes.push(new T.Path(edge))
     const basin = new T.Shape(edge)
     if (i === 0) basin.holes.push(island)
-    const surface = plane(scene, basin, waterTexture, waterHeight, true)
+    const surface = plane(scene, basin, waterTexture, waterHeight, reflection)
     surface.name = i === 0 ? 'Campus lake and western canal' : 'Northern canal'
+    trackWater(reflection, surface)
     wall(scene, edge)
   })
   plane(scene, island, landTexture, 0)

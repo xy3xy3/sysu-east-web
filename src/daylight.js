@@ -64,15 +64,15 @@ function animateWater(renderer) {
   return waterMotion.get(renderer)
 }
 
-// Sky sheen, not a planar reflection: the water remains one opaque Lambert draw,
-// receives ordinary shadows, and follows the view without another camera or pass.
-export function waterSurface(material, { river = false } = {}) {
+// A single opaque Lambert draw for all water. Campus water samples the shared
+// planar reflection; the exterior river only uses the procedural sky sheen.
+export function waterSurface(material, { river = false, reflection = null } = {}) {
   const time = { value: 0 }
   const flow = { value: river ? 0.7 : 1 }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const start = performance.now()
   material.userData.campusWater = true
-  material.customProgramCacheKey = () => 'campus-water-v1'
+  material.customProgramCacheKey = () => reflection ? 'campus-water-mirror' : 'campus-water-sheen'
   material.onBeforeRender = renderer => {
     time.value = !reduced.matches && animateWater(renderer) ? (performance.now() - start) * 0.001 : 0
   }
@@ -80,7 +80,19 @@ export function waterSurface(material, { river = false } = {}) {
     shader.uniforms.waterTime = time
     shader.uniforms.waterFlow = flow
     sitePosition(shader)
-    shader.fragmentShader = 'uniform float waterTime, waterFlow; varying vec3 vSite;\n' +
+    if (reflection) {
+      shader.uniforms.waterMirror = reflection.sampler
+      shader.uniforms.waterMirrorMatrix = reflection.matrix
+      shader.uniforms.waterMirrorAmount = reflection.amount
+      shader.uniforms.waterMirrorSky = reflection.sky
+      shader.vertexShader = 'uniform mat4 waterMirrorMatrix; varying vec4 vMirror;\n' +
+        shader.vertexShader.replace('vSite = (modelMatrix * site).xyz;', `
+          vSite = (modelMatrix * site).xyz;
+          vMirror = waterMirrorMatrix * vec4(vSite,1.);
+        `)
+    }
+    shader.fragmentShader = (reflection ? 'uniform sampler2D waterMirror; uniform float waterMirrorAmount; uniform vec3 waterMirrorSky; varying vec4 vMirror;\n' : '') +
+      'uniform float waterTime, waterFlow; varying vec3 vSite;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>', `
         vec2 p = vSite.xz * waterFlow;
         float drift = sin(dot(p,vec2(.091,-.125))-waterTime*.22);
@@ -105,6 +117,20 @@ export function waterSurface(material, { river = false } = {}) {
         float fresnel = (.105+.72*grazing*grazing) * (.48+.52*shore);
         float light = min(1.,dot(reflectedLight.directDiffuse,vec3(2.6)));
         outgoingLight = mix(body,reflectedSky,fresnel*(.53+.47*light));
+        ${reflection ? `
+          if (waterMirrorAmount > 0. && vMirror.w > .001) {
+            vec2 mirrorUV = vMirror.xy / vMirror.w;
+            float edge = min(min(mirrorUV.x,mirrorUV.y),min(1.-mirrorUV.x,1.-mirrorUV.y));
+            float usable = smoothstep(.012,.093,edge);
+            vec2 jitter = vec2(wN.x,wN.z) * mix(.057,.093,grazing);
+            vec4 mirrored = texture2D(waterMirror,clamp(mirrorUV+jitter,.002,.998));
+            // Only reflected geometry writes alpha here; procedural sky and its
+            // color stay continuous past the edges of the offscreen texture.
+            vec3 sceneTone = clamp(mirrored.rgb/max(mirrored.a,.001)/max(waterMirrorSky,vec3(.06)),.15,1.35);
+            float mirrorStrength = (.55+.42*grazing*grazing)*usable*mirrored.a;
+            outgoingLight *= mix(vec3(1.),sceneTone,mirrorStrength);
+          }
+        ` : ''}
         #if NUM_DIR_LIGHTS > 0
           float sun = smoothstep(.943,.997,dot(mat3(viewMatrix)*reflected,directionalLights[0].direction));
           outgoingLight += vec3(.17,.147,.105)*sun*sun*light;

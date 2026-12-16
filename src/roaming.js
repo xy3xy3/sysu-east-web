@@ -1,7 +1,7 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three'
 import { createCampusBike } from './campus-bike.js'
 import { createCampusWorld } from './campus-motion.js'
-import { createFrog } from './frog.js'
+import { createFrog, FROG_LAUGH_DURATION } from './frog.js'
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x))
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
@@ -38,8 +38,9 @@ export function createRoaming(scene) {
   scene.add(bike.group, frog.root, shadow)
   const eye = new Vector3(), desired = new Vector3(), look = new Vector3()
   let yaw = person.yaw, pitch = -0.09, rideOffset = 0
+  let modelYaw=person.yaw, emoteTurn=false
   let firstPerson = false, riding = false, lastTime, clock = 0
-  let walkPhase = 0, pedalPhase = 0, bikeDistance = 0
+  let walkPhase = 0, pedalPhase = 0, bikeDistance = 0, laughStart = null
   let chaseFraction = 1
 
   function visible(value) {
@@ -47,6 +48,9 @@ export function createRoaming(scene) {
     lastTime = undefined
     if (!value) {
       person.speed = person.steer = person.vx = person.vz = 0
+      laughStart = null
+      modelYaw=person.yaw
+      emoteTurn=false
     }
   }
 
@@ -73,6 +77,7 @@ export function createRoaming(scene) {
       if (!nearBike(person, parked) || !person.grounded || !world.canRide(parked)) return
       relocate(parked.x, parked.y, parked.z, parked.yaw)
       rideOffset = 0
+      laughStart = null
       riding = true
       return
     }
@@ -92,10 +97,49 @@ export function createRoaming(scene) {
     }
   }
 
+  function laugh() {
+    if (riding || !person.grounded || laughStart != null) return
+    person.speed = person.vx = person.vz = 0
+    laughStart = clock
+  }
+
+  function summon() {
+    if (riding || !person.grounded) return '站稳后再召车'
+    const floor = person.ground ?? person.y
+    for (const range of [1.55, 2.05, 2.65]) {
+      for (const angle of [-.79, .79, -1.31, 1.31, 0, -1.89, 1.89, Math.PI]) {
+        const x = person.x + range * Math.sin(yaw+angle)
+        const z = person.z + range * Math.cos(yaw+angle)
+        const y = world.floorAt(x,z,floor)
+        if (y == null || Math.abs(y-floor) > .30 || !world.isClear(x,z,y,.78,2)) continue
+        const contacts = [-.72,.72].map(d => ({
+          x: x+Math.sin(yaw)*d, z: z+Math.cos(yaw)*d,
+        }))
+        if (!contacts.every(p => {
+          const h = world.floorAt(p.x,p.z,y)
+          return h != null && Math.abs(h-y)<.22 && world.isClear(p.x,p.z,h,.31,1.7)
+        })) continue
+        // Do not spawn on the other side of a wall, into water, or off an edge.
+        let accessible=true
+        for (let t=.22;t<1;t+=.19) {
+          const nx=person.x+(x-person.x)*t,nz=person.z+(z-person.z)*t
+          const h=world.floorAt(nx,nz,floor)
+          if(h==null || !world.isClear(nx,nz,h,.3,1.62)) { accessible=false; break }
+        }
+        if(!accessible) continue
+        Object.assign(parked,{x,y,z,yaw,ground:y,grounded:true})
+        pedalPhase=bikeDistance=0
+        return '小蓝车已到身边'
+      }
+    }
+    return '这里放不下小蓝车，往空地走两步再试'
+  }
+
   function status() {
     return {
       active: true, firstPerson, riding, nearbyBike: nearBike(person, parked),
       speed: person.speed, mustStop: riding && (person.speed > 1.1 || !person.grounded),
+      laughing: laughStart != null, canEmote: !riding && person.grounded,
     }
   }
 
@@ -103,6 +147,10 @@ export function createRoaming(scene) {
     const dt = lastTime == null ? 0 : clamp((now - lastTime) / 1000, 0, 0.085)
     lastTime = now
     clock += dt
+    if (laughStart != null && (
+      clock-laughStart >= FROG_LAUGH_DURATION || input.jump ||
+      Math.abs(input.forward) > .15 || Math.abs(input.right) > .15
+    )) laughStart=null
     const distanceBefore = person.distance
     world.step(person, {...input, yaw, riding, fast: input.sprint}, dt)
     const travelled = person.distance - distanceBefore
@@ -173,9 +221,9 @@ export function createRoaming(scene) {
     frog.update({time: clock, speed: person.speed, phase: walkPhase, bikePose: riding ? bike.pose : null,
       strideForward: onFootPOV ? clamp((s * person.vx + c * person.vz) / speed, -1, 1) : 1,
       strideRight: onFootPOV ? clamp((s * person.vz - c * person.vx) / speed, -1, 1) : 0,
-      firstPerson, airborne: !person.grounded})
+      firstPerson, airborne: !person.grounded, laughTime: laughStart == null ? null : clock-laughStart})
     return [person.x, person.z, firstPerson ? 1 : 4, -heading * deg]
   }
 
-  return {visible, view, turn, mount, status, render}
+  return {visible, view, turn, mount, laugh, summon, status, render}
 }

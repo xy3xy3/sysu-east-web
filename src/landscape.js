@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { canopy, waterSurface } from './daylight.js'
-import { crownGeometry, groupVegetation } from './vegetation.js'
+import { groupVegetation } from './vegetation.js'
+import { createLeafCanopies } from './tree-leaf-geometry.js'
 import { tunnelClearance } from './tunnel.js'
 import { groundHeight, onTrail } from './library-grade.js'
 
@@ -131,7 +132,8 @@ function surroundings(scene) {
     block(x, z, 32 + random() * 49, 15 + random() ** 2 * 100, 31 + random() * 14,
       Math.round(x / 440) * 0.4, [0xc1cfce, 0xb3c1bf, 0xe0e6de, 0xc5d5d6][i % 4])
   }
-  instances(scene, new T.BoxGeometry(), new T.MeshLambertMaterial(), city, false)
+  const skyline = instances(scene, new T.BoxGeometry(), new T.MeshLambertMaterial(), city, false)
+  skyline.userData.skipCampusReflection = true
 }
 
 export function landscape(scene, plan, isGrass, compact) {
@@ -278,20 +280,26 @@ export function landscape(scene, plan, isGrass, compact) {
   for (const tile of groupVegetation(shade,640)) instances(scene,grounds,contact,tile.items,false)
 
   const tree = canopy(true)
-  const medium = crownGeometry(false)
-  const fine = compact ? null : crownGeometry(true)
+  const leaves = createLeafCanopies()
   const detailTiles = []
   for (const tile of groupVegetation(foliage,160)) {
-    const distant = instances(scene,tree.geometry,tree.material,tile.items)
-    const middle = instances(scene,medium,tree.material,tile.items)
-    const finer = fine ? instances(scene,fine,tree.material,tile.items) : null
+    // A dominant crown type per tile avoids tripling the batches. Per-tree
+    // orientation, volume and species tint still come from the existing map.
+    const ix=Math.floor(tile.x/160), iz=Math.floor(tile.z/160)
+    const species=leaves.variants[Math.abs(ix*17+iz*29)%leaves.variants.length]
+    const distant = instances(scene,leaves.distance,leaves.material,tile.items,false)
+    const middle = instances(scene,species.medium,leaves.material,tile.items)
+    const finer = compact ? null : instances(scene,species.near,leaves.material,tile.items)
     middle.visible = false
     if (finer) finer.visible = false
     detailTiles.push({distant,middle,finer,x:tile.x,z:tile.z})
   }
   // Keep the surrounding city skyline cheap; only nearby campus trees
   // switch to the finer mesh. Position and plant placement never change.
-  for (const tile of groupVegetation(far,480)) instances(scene,tree.geometry,tree.material,tile.items,false)
+  for (const tile of groupVegetation(far,480)) {
+    const backdrop=instances(scene,tree.geometry,tree.material,tile.items,false)
+    backdrop.userData.skipCampusReflection=true
+  }
 
   return function detailAt(camera, roaming, lowQuality) {
     for (const tile of detailTiles) {
@@ -300,8 +308,8 @@ export function landscape(scene, plan, isGrass, compact) {
         roaming ? 0 : camera.position.y*.75,
         Math.max(0,Math.abs(camera.position.z-tile.z)-80),
       )
-      const fineRange = (roaming ? 40 : 75) + (tile.finer?.visible ? 27 : 0)
-      const middleRange = (lowQuality ? 65 : compact ? 122 : 190) + (tile.middle.visible ? 27 : 0)
+      const fineRange = (roaming ? 28 : 42) + (tile.finer?.visible ? 24 : 0)
+      const middleRange = (lowQuality ? 50 : compact ? 105 : 151) + (tile.middle.visible ? 26 : 0)
       const useFine = !!tile.finer && !lowQuality && distance < fineRange
       const useMiddle = !useFine && distance < middleRange
       tile.distant.visible = !(useFine || useMiddle)
