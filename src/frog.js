@@ -39,11 +39,30 @@ function mouthBoundary(u,open,lower) {
   return mouthHeight+(lower ? -.015-.173*open : -.010+.031*open)*middle
 }
 
-function jawDepth(u,y,open) {
-  if (Math.abs(u)>=mouthWidth(open) || !open) return 0
-  const chin=y-mouthBoundary(u,open,true), axis=u/mouthWidth(open)
-  return .039*open*(1-axis*axis)*Math.exp(-(((chin+.022)/.042)**2))*(
-    1-smoothstep(chin,0,.035))
+// Project a soft, continuous lip roll around the closed seam. Keep it
+// separate from the broad muzzle profile, so eyes and cheeks do not move.
+function lipDepth(u,y,open) {
+  const axis=Math.abs(u)/mouthWidth(open)
+  if (axis>=1.09 || y>=1.421 || y<=1.324) return 0
+  const presence=(1-smoothstep(axis,.24,1.09))*(1-smoothstep(open,.04,.64))
+  const upper=(y-mouthBoundary(u,open,false)-.002)/.018
+  const lower=(y-mouthBoundary(u,open,true)+.006)/.021
+  return presence*(.012*Math.exp(-upper*upper)+.011*Math.exp(-lower*lower))
+}
+
+function jawDepth(u,y,open,pitch) {
+  const s=mouthWidth(open), axis=u/s
+  if (Math.abs(axis)>=1 || !open) return 0
+  const chin=y-mouthBoundary(u,open,true)
+  const roll=.039*open*Math.max(0,1-axis*axis)*Math.exp(-(((chin+.022)/.042)**2))*
+    (1-smoothstep(chin,0,.035))
+  // A tucked upper neck separates the rounded underside of the jaw from
+  // the breast when doubled over. This is one smooth shell, not a neck seam.
+  const fold=smoothstep(pitch,.048,.192)*smoothstep(open,.21,.65)*
+    (1-smoothstep(Math.abs(axis),.34,1))*smoothstep(y,1.096,1.154)
+  const chinPad=.016*Math.exp(-(((chin+.027)/.038)**2))
+  const throat=-.024*Math.exp(-(((chin+.083)/.038)**2))
+  return roll+fold*(chinPad+throat)
 }
 
 // Body and head share a continuous surface. Splitting it at the lip row
@@ -54,8 +73,8 @@ function frogBody(sharedSkin) {
   const upper = torsoOnly
     ? [1.16,1.159,1.151,1.135,1.117,1.075,1.02,.97,.92,.87,.82,.77,.72,.67,
       .62,.57,.53,.49,.465,.445,.431,.425]
-    : [1.597,1.594,1.587,1.576,1.562,1.545,1.527,1.51,1.490,1.469,1.448,1.428,1.409,1.394]
-  const lower = torsoOnly ? [] : [1.394,1.364,1.334,1.30,1.27,1.24,1.21,1.18,1.145,1.11,
+    : [1.597,1.594,1.587,1.576,1.562,1.545,1.527,1.51,1.490,1.469,1.448,1.428,1.416,1.405,1.399,1.394]
+  const lower = torsoOnly ? [] : [1.394,1.388,1.378,1.364,1.344,1.32,1.295,1.27,1.24,1.21,1.18,1.161,1.142,1.11,
     1.068,1.024,.978,.93,.88,.83,.78,.73,.68,.63,.58,.535,.49,.461,.442,.431,.425]
   const strip = sections + 1
   const skinSize = strip * (upper.length + lower.length)
@@ -92,9 +111,13 @@ function frogBody(sharedSkin) {
   function boundary(i, open, side) {
     return mouthBoundary(edgeOf(i),open,side)
   }
-  function pointAt(i,y,pitch,out=surface,open=0) {
+  function pointAt(i,y,pitch,out=surface,open=0,lower=false,shapePitch=pitch) {
     sampleProfile(sample,y,profileAt)
-    out.set(profileAt.x*sin[i],y,shellDepth(profileAt.y,profileAt.z,cos[i],y)+jawDepth(edgeOf(i),y,open))
+    const u=edgeOf(i)
+    const x=profileAt.x*sin[i]
+    const orbital=cos[i]>.40 ? orbitalRise(x,y) : 0
+    const z=shellDepth(profileAt.y,profileAt.z,cos[i],y)+lipDepth(u,y,open)+orbital
+    out.set(x,y,z+(lower ? jawDepth(u,y,open,shapePitch) : 0))
     if (pitch) bendHead(out,pitch)
     return out
   }
@@ -141,17 +164,17 @@ function frogBody(sharedSkin) {
   function sculpt(amount,pitch) {
     for (let r=0;r<upper.length;r++) for (let i=0;i<=sections;i++) {
       const y=torsoOnly ? upper[r] : upper[r]+(boundary(i,amount,false)-lip)*(1-upperFractions[r])
-      pointAt(i,y,pitch).toArray(pos,(r*strip+i)*3)
+      pointAt(i,y,pitch,surface,amount).toArray(pos,(r*strip+i)*3)
     }
     for (let r=0;r<lower.length;r++) for (let i=0;i<=sections;i++) {
       const y=lower[r]+(boundary(i,amount,true)-lip)*lowerFractions[r]
-      pointAt(i,y,pitch,surface,amount).toArray(pos,(bottomEdge+r*strip+i)*3)
+      pointAt(i,y,pitch,surface,amount,true).toArray(pos,(bottomEdge+r*strip+i)*3)
     }
     if (!torsoOnly) for (let i=0;i<width;i++) {
       const column=forward-aperture+i, u=edgeOf(column)
       const mouthU=u/mouthWidth(amount), middle=Math.sqrt(Math.max(0,1-mouthU*mouthU))
-      pointAt(column,boundary(column,amount,false),0,topPoint)
-      pointAt(column,boundary(column,amount,true),0,bottomPoint,amount)
+      pointAt(column,boundary(column,amount,false),0,topPoint,amount)
+      pointAt(column,boundary(column,amount,true),0,bottomPoint,amount,true,pitch)
       for (let r=0;r<cavityRows.length;r++) {
         const t=cavityRows[r]
         surface.lerpVectors(topPoint,bottomPoint,t)
@@ -248,11 +271,25 @@ function faceDepth(x,y) {
   return shellDepth(back,front,Math.sqrt(Math.max(0,1-(x/r)**2)),y)
 }
 
-const eyeX=.099, eyeY=1.471
+const eyeX=.099, eyeY=1.471, eyeRadius=.0465
+const eyeBulge=.021
+const orbitalRadius=eyeRadius*1.44
+function orbitalRise(x,y) {
+  if(y<eyeY-orbitalRadius || y>eyeY+orbitalRadius) return 0
+  const u=(Math.abs(x)-eyeX)/orbitalRadius, v=(y-eyeY)/orbitalRadius
+  return .011*Math.max(0,1-u*u-v*v)**2
+}
+function eyeShell(x,y) { return faceDepth(x,y)+orbitalRise(x,y) }
+function eyeDome(r2) {
+  return Math.max(0,1-r2)**1.12
+}
+
+// Round in front projection; the rim follows the cheek so the lens also
+// reads as a small, convex eyeball rather than a decal in a side view.
 function eyeLens(s) {
-  const cx=s*eyeX, z0=faceDepth(cx,eyeY)
-  const sections=24, rows=[.001,.36,.55,.59,.68,.81,.94,1]
-  const palette=[0x08130c,0x08130c,0x0d2718,0x315235,0x77a459,0x8fbc68,0x78914b,0x737c40]
+  const cx=s*eyeX, z0=eyeShell(cx,eyeY)
+  const sections=24, rows=[.001,.35,.52,.57,.64,.81,.93,1]
+  const palette=[0x080e0a,0x080e0a,0x0a140c,0x315236,0x6c9f65,0x81b575,0x819951,0x7d863f]
   const g=new T.PlaneGeometry(1,1,sections,rows.length-1)
   const p=g.attributes.position
   const colors=new Float32Array(p.count*3)
@@ -260,44 +297,115 @@ function eyeLens(s) {
   for(let row=0;row<rows.length;row++) {
     const r=rows[rows.length-1-row]
     for(let i=0;i<=sections;i++) {
-      // Inward winding for the outside-to-inside rows of PlaneGeometry.
       const phase=-2*Math.PI*i/sections
-      const x=cx+Math.cos(phase)*r*.043, y=eyeY+Math.sin(phase)*r*.052
-      const z=faceDepth(x,y)+.0017+.010*(1-r*r)
+      const x=cx+Math.cos(phase)*r*eyeRadius, y=eyeY+Math.sin(phase)*r*eyeRadius
+      const z=Math.max(eyeShell(x,y)+.0017,faceDepth(x,y)+.0017+eyeBulge*eyeDome(r*r))
       const k=row*(sections+1)+i
       p.setXYZ(k,x-cx,y-eyeY,z-z0)
       tint.setHex(palette[rows.length-1-row])
-      tint.multiplyScalar(1+.055*r*Math.sin(phase)).toArray(colors,3*k)
+      tint.multiplyScalar(1+.075*r*Math.sin(phase)).toArray(colors,3*k)
     }
   }
   g.deleteAttribute('uv')
   g.setAttribute('color',new T.BufferAttribute(colors,3))
   g.computeVertexNormals()
-  const dx=-.007, dy=.011
-  return [g, oval(dx,dy,faceDepth(cx+dx,eyeY+dy)-z0+.0115,.0044,.0042,.002,0xf8fff3)]
+  const dx=-.006, dy=.008, r2=(dx*dx+dy*dy)/(eyeRadius*eyeRadius)
+  return [g, oval(dx,dy,faceDepth(cx+dx,eyeY+dy)-z0+.0014+eyeBulge*eyeDome(r2),
+    .0035,.0032,.0018,0xfffae7)]
 }
 
-function eyelid(s) {
-  const points=[]
-  for (let i=-4;i<=4;i++) {
-    const x=eyeX*s+.00975*i, y=eyeY+.009-.00124*i*i
-    points.push(new T.Vector3(x,y,faceDepth(x,y)+.003))
-  }
-  const curve=new T.CatmullRomCurve3(points)
-  const rings=18, sides=6
-  const geo=new T.TubeGeometry(curve,rings,.0065,sides)
-  const p=geo.attributes.position, offset=new T.Vector3()
-  for (let i=0;i<=rings;i++) {
-    const t=i/rings, at=curve.getPointAt(t)
-    const width=.09+.91*Math.sin(t*Math.PI)**.64
-    for (let j=0;j<=sides;j++) {
-      const k=i*(sides+1)+j
-      offset.fromBufferAttribute(p,k).sub(at).multiplyScalar(width).add(at)
-      p.setXYZ(k,offset.x,offset.y,offset.z)
+function eyelid(s,skin) {
+  const cx=s*eyeX, outer=1.16, columns=24, levels=[0,.16,.38,.67,1]
+  const stride=columns+1, sideLength=levels.length*stride
+  const g=new T.BufferGeometry(), indices=[], vertexCount=sideLength*2+stride*3
+  const p=new T.BufferAttribute(new Float32Array(vertexCount*3),3)
+  const colors=new Float32Array(vertexCount*3)
+  const flesh=new T.Color(0xf7c243).multiply(new T.Color(0xfffee9))
+  const seam=new T.Color(0x321c11), tint=new T.Color()
+  // Face-depth samples change once for all blinks, avoiding per-frame geometry
+  // allocation. The shallow brim shares the head surface with the iris rim.
+  const cuts=Array.from({length:stride},(_,i)=>{
+    const u=outer*(-1+2*i/columns)
+    return {
+      u, x:cx+eyeRadius*u,
+      edge:Math.sqrt(Math.max(0,outer*outer-u*u)),
+      iris:Math.sqrt(Math.max(0,1-u*u)),
+      depth:Array.from({length:25},(_,k)=>faceDepth(cx+eyeRadius*u,eyeY+eyeRadius*outer*(k/12-1))),
     }
+  })
+  // Positive-Z triangles for the two caps and an eyelid crease between them.
+  for(let i=0;i<columns;i++) for(let j=0;j<levels.length-1;j++) {
+    const a=j*stride+i, b=a+sideLength
+    indices.push(a,a+1,a+stride,a+1,a+1+stride,a+stride)
+    indices.push(b,b+stride,b+1,b+1,b+stride,b+1+stride)
   }
-  geo.computeVertexNormals()
-  return solid(geo,0x382313)
+  const capsIndexCount=indices.length
+  for(let i=0;i<columns;i++) for(let j=0;j<2;j++){
+    const a=2*sideLength+j*stride+i
+    indices.push(a,a+1,a+stride,a+1,a+1+stride,a+stride)
+  }
+  for(let i=0;i<stride;i++) for(let j=0;j<5;j++){
+    const u=Math.abs(cuts[i].u)
+    const c=flesh.clone().multiplyScalar(1+.010*(1-levels[j])*(1-u))
+    c.toArray(colors,3*(j*stride+i))
+    c.toArray(colors,3*(sideLength+j*stride+i))
+  }
+  for(let i=0;i<stride;i++) for(let j=0;j<3;j++){
+    tint.copy(flesh).lerp(seam,(j===1 ? 1 : .76)*(1-smoothstep(Math.abs(cuts[i].u),.53,.73)))
+    tint.toArray(colors,3*(2*sideLength+j*stride+i))
+  }
+  g.setIndex(indices)
+  p.setUsage(T.DynamicDrawUsage)
+  g.setAttribute('position',p)
+  g.setAttribute('color',new T.BufferAttribute(colors,3))
+  const mesh=new T.Mesh(g,skin)
+  mesh.name=s<0 ? 'rightEyelid' : 'leftEyelid'
+  mesh.frustumCulled=false
+  let previous=-1
+  function close(value) {
+    const w=Math.round(value*64)/64
+    mesh.visible=w>.015
+    if(!mesh.visible || w===previous) return w<.984
+    previous=w
+    // Actual lid surfaces move over a fixed, round eyeball. After closure,
+    // one continuous skin surface around the eye crease retains the bulge.
+    const contraction=smoothstep(w,.84,.984)
+    const upperProgress=w**.82, lowerProgress=w**1.68
+    const crease=smoothstep(w,.91,.984)
+    const keepCaps=w<.984
+    g.setDrawRange(keepCaps ? 0 : capsIndexCount,keepCaps ? indices.length : indices.length-capsIndexCount)
+    for(let i=0;i<stride;i++) {
+      const {u,x,edge,iris,depth:sample}=cuts[i]
+      const arc=clamp(.165-.54*u*u,-edge,edge)
+      const lo=lerp(-iris,arc,lowerProgress), hi=lerp(iris,arc,upperProgress)
+      function place(j,v,creasePoint=false) {
+        const k=clamp((v/outer+1)*12,0,23.999999), sampleIndex=Math.floor(k)
+        const z=lerp(sample[sampleIndex],sample[sampleIndex+1],k-sampleIndex)
+        const r2=u*u+v*v, y=eyeY+eyeRadius*v, soft=orbitalRise(x,y)
+        // All the permanent eyelid volume is the continuous upper cheek.
+        // At the outside of a partial blink, tuck the temporary flap into
+        // that skin; keep it above the iris only in the overlap zone.
+        const iris=eyeBulge*eyeDome(r2)+.0035
+        const edgeT=smoothstep(Math.sqrt(r2),1.002,outer)
+        const drape=lerp(Math.max(soft+.003,iris),soft-.007,edgeT)
+        const raise=creasePoint
+          ? (keepCaps ? lerp(drape,soft+.003,contraction)+.0017 : soft+.0034)
+          : lerp(drape,soft+.0008,contraction)
+        p.setXYZ(j,x,y,z+raise)
+      }
+      if(keepCaps) for(let j=0;j<levels.length;j++) {
+        place(j*stride+i,lerp(hi,edge,levels[j]))
+        place(sideLength+j*stride+i,lerp(lo,-edge,levels[j]))
+      }
+      const thickness=.068*crease*(1-smoothstep(Math.abs(u),.44,.71))
+      for(let j=0;j<3;j++) place(2*sideLength+j*stride+i,arc+(j-1)*thickness,true)
+    }
+    g.computeVertexNormals()
+    p.needsUpdate=true
+    return keepCaps
+  }
+  mesh.visible=false
+  return {mesh,close}
 }
 
 // A swept, rounded digit blended into the palm. Taper only the last two
@@ -466,7 +574,7 @@ function swimKey(track,t,joint,end,s) {
 function dentition(body,skin) {
   const strips=[
     {lower:false,steps:46,half:.79,arch:4.5},
-    {lower:true,steps:20,half:.37,arch:1},
+    {lower:true,steps:20,half:.34,arch:1},
   ]
   const rows=[0,.19,.48,.70,.87,1]
   const g=new T.BufferGeometry()
@@ -478,7 +586,7 @@ function dentition(body,skin) {
     for (let r=0;r<rows.length;r++) for(let i=0;i<=steps;i++) {
       const k=strip.start+r*(steps+1)+i, u=2*i/steps-1, w=rows[r]
       const warmth=smoothstep(Math.abs(u),.56,1)
-      ivory.setHex(lower ? 0xf7e6c8 : 0xffefd5)
+      ivory.setHex(lower ? 0xffecd0 : 0xffefd5)
         .lerp(ivar.setHex(lower ? 0x9b6959 : 0xba8e74),.32*warmth+.58*smoothstep(w,.67,1))
         .toArray(colors,3*k)
       positions.push(0,0,0)
@@ -505,27 +613,31 @@ function dentition(body,skin) {
     cachedPitch=pitch
     const bending=smoothstep(pitch,.025,.19)
     for (const {lower,steps,half,arch,start} of strips) {
-      const width=half+(lower ? .21*bending : .033*bending)
+      const width=half+(lower ? .19*bending+.045*smoothstep(open,.55,.90) : .033*bending)
       for (let i=0;i<=steps;i++) {
         const u=2*i/steps-1, u2=u*u
-        const reveal=lower ? smoothstep(open,.66,.83)
+        const reveal=lower ? smoothstep(open,.326+.041*u2,.569+.065*u2)
           : smoothstep(open,.31+.135*u2,.70+.11*u2)
         const scallop=.66+.34*(.5+.5*Math.cos((lower ? u+1 : u)*arch*2*Math.PI))**.79
-        const extent=(1-smoothstep(Math.abs(u),.77,1))*(lower ? .0185 : .026)*scallop*reveal
+        const height=lower ? lerp(.015,.019,smoothstep(open,.60,.91)) : .026
+        const extent=(1-smoothstep(Math.abs(u),.74,1))*height*scallop*reveal
         const mouthU=u*width*mouthWidth(open)
         const phi=mouthSpread*mouthU
         const y=mouthBoundary(mouthU,open,lower)
         sampleProfile(profile,y,tmp)
         const lipX=tmp.x*Math.sin(phi)
-        const lipZ=shellDepth(tmp.y,tmp.z,Math.cos(phi),y)+jawDepth(mouthU,y,open)
+        const lipZ=shellDepth(tmp.y,tmp.z,Math.cos(phi),y)+lipDepth(mouthU,y,open)
+          +(lower ? jawDepth(mouthU,y,open,pitch) : 0)
         for(let j=0;j<rows.length;j++) {
           const w=rows[j]
           // The lip hides the crown root; the row follows the arch in depth.
-          // Lower crowns remain buried until the jaw actually opens.
-          const lift=lower ? extent*w-.006-.013*(1-reveal)
+          // A short pair clears the lower lip of the first toothed smile.
+          // It is wholly buried in the initial, undecorated lip separation.
+          const lift=lower ? extent*w-.004-.011*(1-reveal)
             : .004-.006*bending-extent*w+.009*(1-reveal)
-          const setback=lower ? .013-.005*bending : .012-.004*bending
-          const z=lipZ-setback-(lower ? .023 : .030)*u2-.033*(1-reveal)
+          const setback=lower ? lerp(.008,.013,smoothstep(open,.60,.89))-.004*bending
+            : .012-.004*bending
+          const z=lipZ-setback-(lower ? .018 : .030)*u2-.028*(1-reveal)
             + (.005-.003*u2)*Math.sin(w*Math.PI)*reveal
           tmp.set(lipX,y+lift,z)
           bendHead(tmp,pitch)
@@ -569,9 +681,9 @@ export function createFrog() {
   const limbs = [-1,1].map(s => {
     const eye=parts(face,eyeLens(s))
     eye.name=s<0 ? 'rightEye' : 'leftEye'
-    eye.position.set(eyeX*s,eyeY,faceDepth(eyeX*s,eyeY))
-    const lid = new T.Mesh(eyelid(s),skin)
-    face.add(lid)
+    eye.position.set(eyeX*s,eyeY,eyeShell(eyeX*s,eyeY))
+    const lid=eyelid(s,skin)
+    face.add(lid.mesh)
     const open = palm(s,false), grip=palm(s,true), cup=palm(s,false,true)
     open.morphAttributes.position=[cup.attributes.position]
     open.morphAttributes.normal=[cup.attributes.normal]
@@ -612,9 +724,8 @@ export function createFrog() {
       arm.a.set(s*.144,1.145,-.016).applyMatrix4(body.matrix)
       arm.mesh.visible=hand.visible=true
       leg.mesh.visible=foot.visible=!firstPerson
-      eye.visible=true
-      eye.scale.y=1-.84*(1-smoothstep(Math.abs(time%4.3-3.6),.018,.1))
-      lid.visible=false
+      const blink=1-smoothstep(Math.abs(time%4.3-3.6),.018,.1)
+      eye.visible=lid.close(blink)
       hand.geometry=open
       hand.morphTargetInfluences[0]=.28+.12*upstroke
       if(treading) {
@@ -717,11 +828,9 @@ export function createFrog() {
       hand.geometry = bikePose ? grip : open
       hand.morphTargetInfluences[0]=hold*(1-.43*regrip)
       const blink=(1-smoothstep(Math.abs(time%4.3-3.6),.018,.112))
-      const anticipation=smoothstep(t,.19,.35)*(1-smoothstep(t,.37,.64))
+      const anticipation=smoothstep(t,.19,.35)*(1-smoothstep(t,.47,.64))
       const squeeze=Math.max(blink,anticipation,smoothstep(laugh,.06,.39))
-      lid.visible=squeeze>.79
-      eye.visible=!lid.visible
-      eye.scale.y=1-.87*squeeze
+      eye.visible=lid.close(squeeze)
       arm.a.set(s*.146,firstPerson ? 1.092 : 1.16,0).applyMatrix4(body.matrix)
       leg.a.set(s*.125,.58,0).applyMatrix4(body.matrix)
       if (bikePose) {

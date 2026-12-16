@@ -210,3 +210,83 @@ test('open eyes follow the head without a gap around the outer rim', () => {
     }
   }
 })
+
+test('closed eyes do not flash open between the lift of the cheeks and first laugh', () => {
+  const frog=createFrog()
+  const eyes=['leftEye','rightEye'].map(name=>frog.root.getObjectByName(name))
+  assert.ok(eyes.every(eye=>eye?.isMesh))
+  pose(frog,{time:0})
+  assert.ok(eyes.every(eye=>eye.visible))
+  for(let frame=21;frame<=31;frame++) {
+    const time=frame/60
+    pose(frog,{time,laughTime:time})
+    assert.ok(eyes.every(eye=>!eye.visible),`eye reopened at ${time}s`)
+  }
+  pose(frog,{time:3.22,laughTime:3.22})
+  assert.ok(eyes.every(eye=>eye.visible))
+})
+
+test('round eyes are covered by a contoured eyelid during a full blink on land and in water', () => {
+  const frog=createFrog(), body=frog.root.getObjectByName('fullBody')
+  const ray=new Raycaster(), view=new Vector3(), q=new Quaternion()
+  for(const motion of [{},{swimming:true,swimPhase:1.13}]) {
+    const open=pose(frog,{...motion,time:0})
+    for (const side of ['left','right']) {
+      const eye=frog.root.getObjectByName(side+'Eye')
+      assert.ok(open.includes(eye))
+      eye.geometry.computeBoundingBox()
+      const {min,max}=eye.geometry.boundingBox
+      assert.ok(Math.abs((max.x-min.x)/(max.y-min.y)-1)<.07)
+    }
+    const closed=pose(frog,{...motion,time:3.6})
+    for (const side of ['left','right']) {
+      const eye=frog.root.getObjectByName(side+'Eye')
+      const lid=frog.root.getObjectByName(side+'Eyelid')
+      assert.ok(!closed.includes(eye) && closed.includes(lid))
+      view.set(0,0,1).applyQuaternion(eye.parent.getWorldQuaternion(q))
+      const aboutCrease=new Vector3(0,.008,0).applyQuaternion(q)
+      ray.set(eye.getWorldPosition(new Vector3()).add(aboutCrease).addScaledVector(view,.22),view.clone().negate())
+      const [cap]=ray.intersectObject(lid,false)
+      const [shell]=ray.intersectObject(body,false)
+      assert.ok(cap && shell && shell.distance-cap.distance>.001
+        && shell.distance-cap.distance<.012,`${side} eyelid does not blend into the head`)
+    }
+  }
+})
+
+test('the first smile preserves the dark opening before two distinct rows of enamel', () => {
+  const frog=createFrog(), body=frog.root.getObjectByName('fullBody')
+  const teeth=frog.root.getObjectByName('laughTeeth')
+  const face=frog.root.getObjectByName('leftEye').parent
+  const ray=new Raycaster(), q=new Quaternion(), view=new Vector3(), front=new Vector3()
+  function enamelBands(time) {
+    if(!pose(frog,{time,laughTime:time}).includes(teeth))return []
+    view.set(0,0,1).applyQuaternion(face.getWorldQuaternion(q))
+    const reverse=view.clone().negate()
+    const bands=[]
+    for(let j=0;j<86;j++) {
+      const y=1.19+j*.003
+      let visible=false
+      for(const x of [-.032,-.016,0,.016,.032]) {
+        front.set(x,y,.42).applyMatrix4(face.matrixWorld)
+        ray.set(front,reverse)
+        const [hit]=ray.intersectObject(teeth,false)
+        if(!hit) continue
+        const [skin]=ray.intersectObject(body,false)
+        if(skin && hit.distance+.0006<skin.distance) {
+          // Start/top and end/bottom lips bound the recess. A tooth in
+          // front of non-mouth skin would incorrectly make a third band.
+          assert.ok(skin.uv.x>.95)
+          visible=true
+        }
+      }
+      if(!visible)continue
+      const last=bands.at(-1)
+      if(last && j-last.end<=3) last.end=j
+      else bands.push({start:j,end:j})
+    }
+    return bands
+  }
+  assert.equal(enamelBands(.4).length,0)
+  assert.equal(enamelBands(.53).length,2)
+})
