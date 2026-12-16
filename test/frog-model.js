@@ -266,8 +266,9 @@ test('the first smile preserves the dark opening before two distinct rows of ena
     const bands=[]
     for(let j=0;j<86;j++) {
       const y=1.19+j*.003
-      let visible=false
-      for(const x of [-.032,-.016,0,.016,.032]) {
+      let visible=0
+      for(let i=-6;i<=6;i++) {
+        const x=i*.018
         front.set(x,y,.42).applyMatrix4(face.matrixWorld)
         ray.set(front,reverse)
         const [hit]=ray.intersectObject(teeth,false)
@@ -277,16 +278,50 @@ test('the first smile preserves the dark opening before two distinct rows of ena
           // Start/top and end/bottom lips bound the recess. A tooth in
           // front of non-mouth skin would incorrectly make a third band.
           assert.ok(skin.uv.x>.95)
-          visible=true
+          visible++
         }
       }
       if(!visible)continue
       const last=bands.at(-1)
-      if(last && j-last.end<=3) last.end=j
-      else bands.push({start:j,end:j})
+      if(last && j-last.end<=3) {
+        last.end=j
+        last.area+=visible
+      } else bands.push({start:j,end:j,area:visible})
     }
     return bands
   }
-  assert.equal(enamelBands(.4).length,0)
-  assert.equal(enamelBands(.53).length,2)
+  assert.equal(enamelBands(.46).length,0)
+  const smile=enamelBands(.50), laugh=enamelBands(.72)
+  assert.equal(smile.length,2)
+  assert.equal(laugh.length,2)
+  assert.ok(smile[0].area>=12 && smile[1].area>=40,
+    'the first clear smile shows appreciable enamel above and below')
+  for(let i=0;i<2;i++) assert.ok(laugh[i].area>1.4*smile[i].area,
+    'each tooth row should visibly fill out in the wide laugh')
+})
+
+test('the closed-eye laugh raises the orbital cheek without puffing ordinary blinks', () => {
+  const frog=createFrog(), body=frog.root.getObjectByName('fullBody')
+  const ray=new Raycaster(), q=new Quaternion(), front=new Vector3(), toward=new Vector3()
+  for(const side of ['left','right']) {
+    const eye=frog.root.getObjectByName(side+'Eye'), face=eye.parent
+    function depth(options) {
+      pose(frog,options)
+      toward.set(0,0,-1).applyQuaternion(face.getWorldQuaternion(q))
+      front.set(eye.position.x,eye.position.y,.44).applyMatrix4(face.matrixWorld)
+      ray.set(front,toward)
+      const [hit]=ray.intersectObject(body,false)
+      assert.ok(hit)
+      return hit.distance
+    }
+    const rest=depth({time:0})
+    for(const time of [3.56,3.60]) assert.ok(Math.abs(depth({time})-rest)<.002)
+    for(const time of [.72,1.98,2.66]) {
+      const laugh=depth({time,laughTime:time})
+      assert.ok(!eye.visible)
+      assert.ok(rest-laugh>.006 && rest-laugh<.024,
+        `${side} cheek skin should rise only during the closed-eye laugh`)
+    }
+    assert.ok(Math.abs(depth({time:3.22})-rest)<.002, 'cheeks did not settle after the laugh')
+  }
 })
