@@ -159,6 +159,7 @@ export function createRoamUI({ canvas, onEnter, onExit, onView, onBike, onLook }
     }
     if (!state.active) return
     if (!active || firstPerson !== state.firstPerson) {
+      hud.toggleAttribute('data-first-person',state.firstPerson)
       view.setAttribute('aria-pressed', state.firstPerson)
       view.querySelector('span').textContent = state.firstPerson ? '第三人称' : '第一人称'
     }

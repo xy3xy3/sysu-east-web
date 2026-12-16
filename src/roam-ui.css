@@ -36,6 +36,12 @@
   padding: 6px 12px; border-radius: 6px;
 }
 #roam-stick, .roam-actions { display: none }
+@media (pointer: fine) and (min-width: 701px) {
+  #roam-hud[data-first-person] #roam-bar {
+    left: auto; right: var(--edge); top: calc(var(--edge) + 58px); bottom: auto;
+    transform: none;
+  }
+}
 @media (min-width: 1051px) and (max-width: 1170px) and (min-height: 541px) {
   #app:not(.roaming) nav button { padding-inline: 10px }
 }

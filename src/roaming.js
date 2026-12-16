@@ -7,6 +7,7 @@ const clamp = (x, min, max) => Math.min(max, Math.max(min, x))
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 const nearBike = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) <= 3.25 && Math.abs(a.y - b.y) < 0.8
 const deg = 180 / Math.PI
+const maxDown = 1.53
 
 function contactShadow() {
   const canvas = document.createElement('canvas')
@@ -52,13 +53,14 @@ export function createRoaming(scene) {
   function view() {
     firstPerson = !firstPerson
     chaseFraction = 1
+    if (!firstPerson) pitch = Math.max(-1.05, pitch)
   }
 
   function turn(dx, dy) {
     const angle = -dx * 0.0042
     if (riding) rideOffset = clamp(rideOffset + angle, -1.65, 1.65)
     else yaw = wrap(yaw + angle)
-    pitch = clamp(pitch - dy * 0.0042, -1.05, 0.9)
+    pitch = clamp(pitch - dy * 0.0042, firstPerson ? -maxDown : -1.05, 0.9)
   }
 
   function relocate(x, y, z, yaw) {
@@ -114,7 +116,9 @@ export function createRoaming(scene) {
     bike.group.position.set(bikeAt.x, bikeAt.y, bikeAt.z)
     bike.group.rotation.y = bikeAt.yaw
     frog.root.position.set(person.x, person.y, person.z)
-    frog.root.rotation.y = person.yaw
+    // Backpedalling and sidestepping shouldn't rotate the hips under the eyes.
+    const onFootPOV = firstPerson && !riding
+    frog.root.rotation.y = onFootPOV ? yaw : person.yaw
     const floor = world.floorAt(person.x, person.z, person.ground ?? person.y)
     shadow.visible = floor != null
     if (floor != null) {
@@ -126,20 +130,30 @@ export function createRoaming(scene) {
     const s = Math.sin(heading), c = Math.cos(heading)
     const bob = person.grounded && !riding ? Math.sin(walkPhase * 2) * Math.min(person.speed * 0.009, 0.035) : 0
     const bikePOV = riding && firstPerson
-    const cameraPitch = bikePOV ? clamp(pitch - 0.19, -1.2, 0.75) : pitch
-    const fov = bikePOV ? (camera.aspect < 0.8 ? 83 : 76) : (camera.aspect < 0.8 ? 70 : 58)
+    // Bias the rider's forward view toward the grips. Fade the bias toward
+    // the downward limit, so a rider can lift their gaze without a dead zone.
+    const portrait = clamp((0.85 - camera.aspect) / 0.4, 0, 1)
+    const gripBias = (0.31 + portrait * 0.06) * Math.min(1, (pitch + maxDown) / (maxDown - 0.09))
+    const cameraPitch = bikePOV ? pitch - gripBias : pitch
+    // Lean over the round belly when looking at the feet. Keep the normal
+    // forward view stable and give a narrow portrait screen enough room to
+    // include the hands at the edges of the frame.
+    const down = clamp((-cameraPitch - 0.63) / (maxDown - 0.63), 0, 1)
+    const lean = down * down * (3 - 2 * down)
+    const fov = bikePOV ? 94 + portrait * 6
+      : onFootPOV ? 72 + portrait * 10 + lean * (4 + portrait * 16)
+      : camera.aspect < 0.8 ? 70 : 58
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()
     }
-    eye.set(person.x, person.y + (bikePOV ? 1.69 : riding ? 1.84 : 1.45) + bob, person.z)
+    eye.set(person.x, person.y + (bikePOV ? 1.77 : riding ? 1.84 : 1.45) + bob, person.z)
     look.set(s * Math.cos(cameraPitch), Math.sin(cameraPitch), c * Math.cos(cameraPitch))
     if (firstPerson) {
-      camera.position.copy(eye)
-      if (bikePOV) {
-        camera.position.x -= Math.sin(person.yaw) * 0.25
-        camera.position.z -= Math.cos(person.yaw) * 0.25
-      } else camera.position.addScaledVector(look, 0.11)
+      const offset = bikePOV ? -0.10 + 0.41 * lean : 0.18 + 0.35 * lean
+      const facing = bikePOV ? person.yaw : yaw
+      desired.set(eye.x + Math.sin(facing) * offset, eye.y, eye.z + Math.cos(facing) * offset)
+      camera.position.copy(eye).lerp(desired, world.cameraFraction(eye, desired))
       camera.lookAt(desired.copy(camera.position).add(look))
     } else {
       const distance = riding ? 4.6 : 3.6
@@ -153,8 +167,13 @@ export function createRoaming(scene) {
       camera.lookAt(desired.copy(eye).addScaledVector(look, 2.55))
     }
 
+    // A wall squeezing the chase camera isn't an explicit first-person view.
+    frog.root.visible = firstPerson || chaseFraction >= 0.2
+    const speed = Math.max(person.speed, 0.01)
     frog.update({time: clock, speed: person.speed, phase: walkPhase, bikePose: riding ? bike.pose : null,
-      firstPerson: firstPerson || chaseFraction < 0.2, airborne: !person.grounded})
+      strideForward: onFootPOV ? clamp((s * person.vx + c * person.vz) / speed, -1, 1) : 1,
+      strideRight: onFootPOV ? clamp((s * person.vz - c * person.vx) / speed, -1, 1) : 0,
+      firstPerson, airborne: !person.grounded})
     return [person.x, person.z, firstPerson ? 1 : 4, -heading * deg]
   }
 
